@@ -301,8 +301,9 @@ static void p521_fe_sqr_inner(uint64_t *r, const uint64_t *a) {
 }
 #else /* SECP256K1_INT128_STRUCT */
 static SECP256K1_INLINE void p521_u128_add(secp256k1_uint128 *r, const secp256k1_uint128 *a) {
-    r->lo += a->lo;
-    r->hi += a->hi + (r->lo < a->lo);
+    uint64_t lo = r->lo;
+    r->lo = lo + a->lo;
+    r->hi += a->hi + (r->lo < lo);
 }
 static SECP256K1_INLINE void p521_u128_add2(secp256k1_uint128 *r, const secp256k1_uint128 *a) {
     uint64_t lo2 = a->lo << 1;
