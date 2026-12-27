@@ -76,6 +76,7 @@ static CBlock CreateGenesisBlock(uint32_t nTime, uint32_t nNonce, uint32_t nBits
 void CChainParams::ApplyDeploymentOptions(const DeploymentOptions& opts)
 {
     for (const auto& [dep, height] : opts.activation_heights) {
+        assert(Consensus::ValidDeployment(dep));
         switch (dep) {
         case Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT:
             consensus.SegwitHeight = int{height};
