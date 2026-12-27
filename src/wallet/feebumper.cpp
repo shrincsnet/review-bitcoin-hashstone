@@ -296,6 +296,13 @@ Result CreateRateBumpTransaction(CWallet& wallet, const Txid& txid, const CCoinC
         }
         temp_mtx.vout = txouts;
         const int64_t maxTxSize{CalculateMaximumSignedTxSize(CTransaction(temp_mtx), &wallet, &new_coin_control).vsize};
+        // A negative size means the wallet could not estimate the size of at
+        // least one input (e.g. it is not solvable). Report that instead of
+        // pricing a fee for a nonsensical size.
+        if (maxTxSize < 0) {
+            errors.emplace_back(Untranslated("Unable to determine the size of the replacement transaction: a transaction input is not solvable."));
+            return Result::WALLET_ERROR;
+        }
         Result res = CheckFeeRate(wallet, temp_mtx, *new_coin_control.m_feerate, maxTxSize, old_fee, errors);
         if (res != Result::OK) {
             return res;
