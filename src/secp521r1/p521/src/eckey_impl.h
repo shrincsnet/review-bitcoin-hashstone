@@ -127,13 +127,16 @@ static int p521_eckey_privkey_tweak_mul(p521_scalar *key, const p521_scalar *twe
     return ret;
 }
 
-/* Caller guarantees tweak != 0 (e.g. via p521_scalar_cmov with 1 in
- * secp521r1_ec_pubkey_tweak_mul) so this path is branch-free in tweak. */
-static void p521_eckey_pubkey_tweak_mul(p521_ge *key, const p521_scalar *tweak, const p521_ecmult_const_blind *blind) {
+/* Callers are expected to pass tweak != 0 (e.g. via p521_scalar_cmov with 1 in
+ * secp521r1_ec_pubkey_tweak_mul). Returns 0 if the tweak is zero, like the
+ * privkey sibling. The multiplication itself is performed unconditionally. */
+static int p521_eckey_pubkey_tweak_mul(p521_ge *key, const p521_scalar *tweak, const p521_ecmult_const_blind *blind) {
     p521_gej pt;
+    int ret = !p521_scalar_is_zero(tweak);
     p521_ecmult_const_blinded(&pt, key, tweak, blind);
     p521_ge_set_gej(key, &pt);
     p521_gej_clear(&pt);
+    return ret;
 }
 
 #endif /* P521_ECKEY_IMPL_H */
