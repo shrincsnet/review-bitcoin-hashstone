@@ -4,6 +4,7 @@
 
 #include <script/p521.h>
 
+#include <logging.h>
 #include <secp521r1.h>
 #include <secp521r1_schnorrsig.h>
 #include <uint256.h>
@@ -16,7 +17,13 @@ namespace {
 void P521Selftest()
 {
     static std::once_flag once;
-    std::call_once(once, [] { secp521r1_selftest(); });
+    std::call_once(once, [] {
+        // The library reports a failure only on stderr and then aborts, which
+        // leaves nothing in debug.log (stderr is discarded with -daemon).
+        // Log first, so that an abort at this point can be traced.
+        LogInfo("Running the P-521 self-test; the process aborts here if it fails");
+        secp521r1_selftest();
+    });
 }
 } // namespace
 
