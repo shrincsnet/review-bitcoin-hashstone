@@ -217,7 +217,10 @@ static void p521_ecmult(p521_gej *r, const p521_gej *a, const p521_scalar *na, c
         /* Fast in-place Co-Z table build (4M+2S/entry) when input point is affine (Z == 1). */
         if (p521_fe_equal(&a->z, &p521_fe_one)) {
             p521_ge age;
-            p521_ge_set_xy(&age, &a->x, &a->y);
+            /* Jacobian y may have magnitude 4; affine points allow at most 3. */
+            p521_fe ay = a->y;
+            p521_fe_normalize_weak(&ay);
+            p521_ge_set_xy(&age, &a->x, &ay);
             if (p521_coz_odd_multiples_build(ECMULT_TABLE_SIZE_A, pre_a, zr, &globalz, &age)) {
                 p521_fe_inv_var(&zinv, &globalz);
                 p521_coz_odd_multiples_finish(ECMULT_TABLE_SIZE_A, pre_a, pre_a, zr, &zinv, &age);

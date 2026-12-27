@@ -33,6 +33,7 @@ static int p521_eckey_pubkey_serialize(p521_ge *elem, unsigned char *pub, size_t
 static int p521_eckey_privkey_tweak_add(p521_scalar *key, const p521_scalar *tweak);
 static int p521_eckey_pubkey_tweak_add(p521_ge *key, const p521_scalar *tweak);
 static int p521_eckey_privkey_tweak_mul(p521_scalar *key, const p521_scalar *tweak);
-static void p521_eckey_pubkey_tweak_mul(p521_ge *key, const p521_scalar *tweak, const p521_ecmult_const_blind *blind);
+/* Precondition: tweak must be non-zero. Returns 0 if it is zero, 1 otherwise. */
+static int p521_eckey_pubkey_tweak_mul(p521_ge *key, const p521_scalar *tweak, const p521_ecmult_const_blind *blind);
 
 #endif /* P521_ECKEY_H */
