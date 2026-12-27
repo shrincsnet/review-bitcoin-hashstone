@@ -27,6 +27,12 @@ L32 = dict(N=21, R=25, TOP=21, FOLD=16)
 MAX_MAG = 32
 MUL_MAG = 8
 
+# Scalar width and wNAF buffer lengths emitted into secp521r1.h.
+SC_BITS = 521
+SC_SPLIT_G = 261
+WNAF_LEN = 522
+WNAF_HALF_LEN = 265
+
 
 def words(v, count, bits=64):
     assert 0 <= v < (1 << (bits * count)), (v, count, bits)
@@ -44,6 +50,9 @@ def check_bounds():
     assert (1 << (L64["N"] * L64["R"])) % p == L64["FOLD"]
     assert 20 * L32["R"] + L32["TOP"] == 521
     assert (1 << (L32["N"] * L32["R"])) % p == L32["FOLD"]
+    assert WNAF_LEN == SC_BITS + 1
+    assert WNAF_HALF_LEN >= SC_SPLIT_G + 1
+    assert 2 * WNAF_HALF_LEN >= WNAF_LEN
 
     # 64-bit 4+5 Karatsuba mul (66 products) & direct sqr (45 products) bounds at MUL_MAG = 8.
     # Unnormalized limbs at magnitude m satisfy limb[i] <= 2 * m * M_i.
@@ -53,6 +62,7 @@ def check_bounds():
     # 4+5 Karatsuba sum digits x_sum[0..3] = a[i] + a[i+4], x_sum[4] = a[8]:
     xs64 = [a64[i] + a64[i + 4] for i in range(4)] + [a64[8]]
     assert max(xs64) < (1 << 64), "64-bit Karatsuba sum overflow"
+    assert max(xs64) < (1 << 63), "64-bit Karatsuba sum digit exceeds 2^63"
     lo64 = [0] * 9
     hi64 = [0] * 9
     cr64 = [0] * 9
@@ -76,6 +86,7 @@ def check_bounds():
     for k in range(9):
         col = carry + out64[k]
         assert col < (1 << 128), f"64-bit col {k} overflow: {col.bit_length()} bits"
+        assert col <= 15 * (1 << 124), f"64-bit col {k} exceeds 93.75% of 2^128"
         carry = col >> (57 if k == 8 else 58)
     # Final fold in uint128: c += t0; t0 = c & M; c >>= 58; t1 += (uint64_t)c
     c_fold = carry + ((1 << 58) - 1)
@@ -249,7 +260,7 @@ def emit_secp521r1_h():
         "#define P521_MODINV64_MAX_ITERS 28",
         "#endif",
         "",
-        "#define P521_SC_BITS 521",
+        f"#define P521_SC_BITS {SC_BITS}",
         "#define P521_SC_BYTES 66",
         "#define P521_SC_WORDS 9",
         "#define P521_SC_N " + c_arr(words(n, 9, 64)),
@@ -257,9 +268,9 @@ def emit_secp521r1_h():
         "#define P521_SC_NC " + c_arr(words(nc, 5, 64)) + " /* 2^521 - n */",
         "#define P521_SC_HALF_N " + c_arr(words(half_n, 9, 64)) + " /* (n - 1) / 2 */",
         "/* 2D Antipa Half-GCD split for generator scalar: w = w0 + w1 * 2^261. */",
-        "#define P521_SC_SPLIT_G 261",
-        "#define P521_WNAF_LEN 522",
-        "#define P521_WNAF_HALF_LEN 265",
+        f"#define P521_SC_SPLIT_G {SC_SPLIT_G}",
+        f"#define P521_WNAF_LEN {WNAF_LEN}",
+        f"#define P521_WNAF_HALF_LEN {WNAF_HALF_LEN}",
         "",
         "#endif /* P521_CURVE_SECP521R1_H */",
         "",
@@ -368,8 +379,9 @@ def emit_mul64():
     out.append("#else /* SECP256K1_INT128_STRUCT */")
     # ---- Struct uint128 path (MSVC x64 / portable 64-bit) with 4+5 Karatsuba ----
     out.append("static SECP256K1_INLINE void p521_u128_add(secp256k1_uint128 *r, const secp256k1_uint128 *a) {")
-    out.append("    r->lo += a->lo;")
-    out.append("    r->hi += a->hi + (r->lo < a->lo);")
+    out.append("    uint64_t lo = r->lo;")
+    out.append("    r->lo = lo + a->lo;")
+    out.append("    r->hi += a->hi + (r->lo < lo);")
     out.append("}")
     out.append("static SECP256K1_INLINE void p521_u128_add2(secp256k1_uint128 *r, const secp256k1_uint128 *a) {")
     out.append("    uint64_t lo2 = a->lo << 1;")
