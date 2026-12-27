@@ -131,8 +131,11 @@ PSBTAnalysis AnalyzePSBT(PartiallySignedTransaction psbtx)
             PSBTInput& input = psbtx.inputs[i];
             Coin newcoin;
 
-            const auto sign_result = SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, nullptr, /*options=*/{});
-            if (!sign_result.has_value() || !input.GetUTXO(newcoin.out)) {
+            // Inputs already verified as final above keep their final scripts; re-signing them
+            // without precomputed data would fail for signature checkers that need it.
+            const bool input_ready = result.inputs[i].is_final ||
+                SignPSBTInput(DUMMY_SIGNING_PROVIDER, psbtx, i, nullptr, /*options=*/{}).has_value();
+            if (!input_ready || !input.GetUTXO(newcoin.out)) {
                 success = false;
                 break;
             } else {
