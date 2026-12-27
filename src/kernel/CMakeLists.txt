@@ -107,6 +107,11 @@ target_link_libraries(bitcoinkernel
     Boost::headers
 )
 
+# The Makefile generator of older CMake does not order an object library
+# linked into a static library before it, and bitcoin_p521 is
+# EXCLUDE_FROM_ALL, so state the dependency explicitly.
+add_dependencies(bitcoinkernel bitcoin_p521)
+
 target_include_directories(bitcoinkernel PRIVATE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src/leveldb/include>)
 
 # Add a convenience libbitcoinkernel target as a synonym for bitcoinkernel.
