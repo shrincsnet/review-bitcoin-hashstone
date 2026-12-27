@@ -183,6 +183,11 @@ class BlockchainTest(BitcoinTestFramework):
             extra_args=['-testactivationheight=name@2'],
             expected_msg='Error: Invalid name (name@2) for -testactivationheight=name@height.',
         )
+        for bad_name in ['p2mr', 'Hashstone', 'tapscript-c2']:
+            self.nodes[0].assert_start_raises_init_error(
+                extra_args=[f'-testactivationheight={bad_name}@2'],
+                expected_msg=f'Error: Invalid name ({bad_name}@2) for -testactivationheight=name@height.',
+            )
         self.nodes[0].assert_start_raises_init_error(
             extra_args=['-testactivationheight=bip34@-2'],
             expected_msg='Error: Invalid height value (bip34@-2) for -testactivationheight=name@height.',
