@@ -56,6 +56,7 @@ from test_framework.script import (
     OP_2SWAP,
     OP_3DUP,
     OP_CHECKMULTISIG,
+    OP_CHECKMULTISIGVERIFY,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
     OP_CHECKSIGVERIFY,
@@ -70,6 +71,7 @@ from test_framework.script import (
     OP_IFDUP,
     OP_NIP,
     OP_NOT,
+    OP_NOTIF,
     OP_NUMEQUAL,
     OP_OVER,
     OP_PICK,
@@ -307,6 +309,8 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("success_d2", CScript([CScriptOp(0xd2)])),
             ("multisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG])),
             ("minimalif", CScript([OP_IF, OP_1, OP_ENDIF])),
+            ("multisigverify", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIGVERIFY, OP_1])),
+            ("minimalnotif", CScript([OP_NOTIF, OP_1, OP_ENDIF])),
             ("c0_single", CScript([a.pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT),
             ("c0_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT),
             ("c0_push", CScript([big, OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT),
@@ -324,7 +328,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(148)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -465,6 +469,12 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("success_d2", lambda tx, sp: [], None, "0xd2 is OP_SUCCESS210", relay_error=ERR_OP_SUCCESS)
         self.attempt("multisig", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIG is disabled")
         self.attempt("minimalif", lambda tx, sp: [b"\x02"], ERR_MINIMALIF, "OP_IF takes a minimal argument")
+        self.attempt("multisigverify", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIGVERIFY is disabled")
+        for size in (521, MAX_ELEMENT):
+            self.attempt("minimalif", lambda tx, sp, size=size: [b"\x01" * size], ERR_MINIMALIF,
+                         f"OP_IF with a non-minimal {size}-byte argument")
+            self.attempt("minimalnotif", lambda tx, sp, size=size: [b"\x01" * size], ERR_MINIMALIF,
+                         f"OP_NOTIF with a non-minimal {size}-byte argument")
         self.attempt("drop", lambda tx, sp: [b""] * 1001, ERR_STACK_SIZE, "1001 initial elements")
 
         self.log.info("Leaf version 0xc0 has none of it, and other leaf versions stay undefined")
