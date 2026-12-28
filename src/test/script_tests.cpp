@@ -436,6 +436,22 @@ std::string JSONPrettyPrint(const UniValue& univalue)
 
 BOOST_FIXTURE_TEST_SUITE(script_tests, ScriptTest)
 
+BOOST_AUTO_TEST_CASE(dummy_checker_p521_shrincs)
+{
+    // The dummy checker is used for size estimation, so any non-empty
+    // P-521 or SHRINCS signature must be accepted and empty ones rejected.
+    const std::vector<unsigned char> pubkey(33, 0x02);
+    const std::vector<unsigned char> sig(10, 0x01);
+    const std::vector<unsigned char> empty_sig;
+    ScriptExecutionData execdata;
+    ScriptError err{SCRIPT_ERR_UNKNOWN_ERROR};
+
+    BOOST_CHECK(DUMMY_CHECKER.CheckP521Signature(sig, pubkey, SigVersion::TAPSCRIPT, execdata, &err));
+    BOOST_CHECK(!DUMMY_CHECKER.CheckP521Signature(empty_sig, pubkey, SigVersion::TAPSCRIPT, execdata, &err));
+    BOOST_CHECK(DUMMY_CHECKER.CheckShrincsSignature(sig, pubkey, SigVersion::TAPSCRIPT, execdata, &err));
+    BOOST_CHECK(!DUMMY_CHECKER.CheckShrincsSignature(empty_sig, pubkey, SigVersion::TAPSCRIPT, execdata, &err));
+}
+
 BOOST_AUTO_TEST_CASE(script_build)
 {
     const KeyData keys;
