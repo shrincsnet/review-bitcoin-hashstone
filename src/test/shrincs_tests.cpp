@@ -53,6 +53,27 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             bad[pos] ^= 1 << (pos % 8);
             BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, bad, ctx, pubkey), vec["comment"].get_str() << ", signature byte " << pos);
         }
+        if (sig.size() == shrincs::STATELESS_SIGNATURE_SIZE) {
+            // Fixed positions the sampled loop above misses: the three WOTS-TW checksum chains
+            // (32, 33 and 34) of each of the five hypertree layers, and the top layer's final
+            // authentication node (the last 16 bytes of the signature).
+            constexpr size_t HYPERTREE_OFFSET{1 + 16 + 16 * 10 * 14};
+            constexpr size_t LAYER_SIZE{(35 + 9) * 16};
+            std::vector<size_t> fixed;
+            for (size_t layer = 0; layer < 5; ++layer) {
+                for (size_t chain = 32; chain < 35; ++chain) {
+                    fixed.push_back(HYPERTREE_OFFSET + layer * LAYER_SIZE + chain * 16 + (layer + chain) % 16);
+                }
+            }
+            fixed.push_back(shrincs::STATELESS_SIGNATURE_SIZE - 16);
+            fixed.push_back(shrincs::STATELESS_SIGNATURE_SIZE - 1);
+            for (const size_t pos : fixed) {
+                BOOST_REQUIRE_LT(pos, sig.size());
+                auto bad{sig};
+                bad[pos] ^= 1 << (pos % 8);
+                BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, bad, ctx, pubkey), vec["comment"].get_str() << ", fixed signature byte " << pos);
+            }
+        }
         for (size_t pos = 0; pos < pubkey.size(); ++pos) {
             auto bad{pubkey};
             bad[pos] ^= 0x80;
@@ -120,10 +141,20 @@ BOOST_AUTO_TEST_CASE(malformed_input)
     const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
     const std::vector<unsigned char> msg(32, 0x01);
     // Every size up to past the largest signature, for every kind of indicator byte.
-    for (const unsigned char indicator : {0x00, 0x01, 0x7f, 0xbf, 0xc0, 0xfd, 0xfe, 0xff}) {
+    for (const unsigned char indicator : {0x00, 0x01, 0x7f, 0xbf, 0xc0, 0xde, 0xdf, 0xe6, 0xe7, 0xee, 0xef, 0xf6, 0xf7, 0xfd, 0xfe, 0xff}) {
         for (size_t size = 0; size <= shrincs::SIGNATURE_SIZE_MAX + 20; size += (size < 700 ? 1 : 13)) {
             std::vector<unsigned char> sig(size, 0);
             if (size > 0) sig[0] = indicator;
+            BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
+        }
+    }
+    // The indicators at which the width of the leaf index changes, on both sides of each change.
+    // Use the exact signature size so that Verify gets past the size check and parses the index.
+    for (const unsigned char indicator : {0xde, 0xdf, 0xe6, 0xe7, 0xee, 0xef, 0xf6, 0xf7}) {
+        const size_t size{shrincs::SignatureSize(indicator)};
+        for (const size_t length : {size - 1, size, size + 1}) {
+            std::vector<unsigned char> sig(length, 0);
+            sig[0] = indicator;
             BOOST_CHECK(!shrincs::Verify(msg, sig, {}, pubkey));
         }
     }
