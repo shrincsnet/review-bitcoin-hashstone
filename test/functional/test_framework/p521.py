@@ -150,6 +150,10 @@ def verify(msg: bytes, pubkey: bytes, sig: bytes) -> bool:
         return False
     e = challenge(sig[:SIZE], pubkey, msg)
     # s*G == R + e*P
+    # A zero challenge e is not special and is not rejected (unlike a zero
+    # nonce k in sign). The check then reduces to s*G == R, since e*P is the
+    # point at infinity. A hash output reduced to e = 0 has probability about
+    # 2^-521, so no test vector can exercise it.
     return point_mul(G, s) == point_add(r, point_mul(pk, e))
 
 
