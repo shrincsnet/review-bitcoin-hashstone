@@ -77,7 +77,7 @@ ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
 # The deployments, besides P2MR, whose rules a leaf's spends use.
 REQUIRES = {
     "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
-    "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
+    "shrincs0": {"TAPSCRIPT_C2"}, "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
 }
 
 
@@ -315,6 +315,17 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+
+        self.log.info("SHRINCS key in a script tree of depth 0 (1-byte control block)")
+        single = Tree([("shrincs0", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2)])
+        assert_equal(single.control("shrincs0"), bytes([LEAF_VERSION_TAPSCRIPT_C2 | 1]))
+        utxos0 = self.fund(single, 2)
+
+        def flipped(tx, sp):
+            s = shrincs_sig(single, "shrincs0", 0)(tx, sp)[0]
+            return [s[:-1] + bytes([s[-1] ^ 1])]
+        self.attempt(utxos0, single, "shrincs0", shrincs_sig(single, "shrincs0", 0), None, "depth 0, SHRINCS key, valid signature")
+        self.attempt(utxos0, single, "shrincs0", flipped, ERR_SHRINCS_SIG, "depth 0, SHRINCS key, last signature byte altered")
 
         self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
         tx, spent = self.spend(next(utxos))

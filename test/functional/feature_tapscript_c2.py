@@ -102,6 +102,7 @@ ERR_HASHTYPE = "Invalid SHRINCS signature hash type"
 ERR_SIG = "Invalid SHRINCS signature"
 ERR_VERIFY = "Script failed an OP_CHECKSIGVERIFY operation"
 ERR_SCHNORR_SIZE = "Invalid Schnorr signature size"
+ERR_SCHNORR_SIG = "Invalid Schnorr signature"
 ERR_MULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_MINIMALIF = "OP_IF/NOTIF argument must be minimal in tapscript"
 ERR_OP_SUCCESS = "OP_SUCCESSx reserved for soft-fork upgrades"
@@ -277,6 +278,8 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("unknown_relay", CScript([OP_2DROP, OP_2DROP, OP_2DROP, unknown, OP_CHECKSIG])),
             ("unknownadd", CScript([OP_0, unknown, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
             ("xonly", CScript([xpk, OP_CHECKSIG])),
+            ("xonly_verify", CScript([xpk, OP_CHECKSIGVERIFY, OP_1])),
+            ("xonly_add", CScript([OP_0, xpk, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
             ("empty_key", CScript([b"", OP_CHECKSIG])),
             # Moves, copies and consumption of large elements.
             ("hash", CScript([OP_SHA256, hashlib.sha256(big).digest(), OP_EQUAL])),
@@ -324,7 +327,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(148)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -344,6 +347,8 @@ class TapscriptC2Test(BitcoinTestFramework):
                                       lambda tx, sp: [a.sign(bytes(32), counter=sf_counter) + bytes([SIGHASH_SINGLE])],
                                       ERR_HASHTYPE, "SIGHASH_SINGLE without an output at its index")
         self.attempt("single", alter(sig(a, "single"), lambda s: s + b"\x00"), ERR_HASHTYPE, "explicit hash type 0x00")
+        self.attempt("single", alter(sig(a, "single", stateless=True), lambda s: s + b"\x00"), ERR_HASHTYPE,
+                     "stateless signature, explicit hash type 0x00")
         self.attempt("single", alter(sig(a, "single"), lambda s: s + b"\x04"), ERR_HASHTYPE, "explicit hash type 0x04")
         self.attempt("single", alter(sig(a, "single"), lambda s: s + b"\x01\x01"), ERR_SIG_SIZE, "S + 2 bytes")
         self.attempt("single", alter(sig(a, "single"), lambda s: s[:-1]), ERR_SIG_SIZE, "S - 1 bytes")
@@ -394,6 +399,15 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32))], None,
                      "32-byte key, BIP340 signature")
         self.attempt("xonly", sig(a, "xonly"), ERR_SCHNORR_SIZE, "32-byte key, SHRINCS signature")
+        # A BIP340 signature of the right size over the wrong message must fail verification.
+        wrong_schnorr = lambda tx, sp: [sign_schnorr(sk, bytes(32), bytes(32))]  # noqa: E731
+        self.attempt("xonly", wrong_schnorr, ERR_SCHNORR_SIG, "32-byte key, BIP340 signature over the wrong message")
+        self.attempt("xonly", lambda tx, sp: wrong_schnorr(tx, sp)[0:1] and [wrong_schnorr(tx, sp)[0] + b"\x01"], ERR_SCHNORR_SIG,
+                     "32-byte key, 65-byte BIP340 signature over the wrong message")
+        self.attempt("xonly_verify", wrong_schnorr, ERR_SCHNORR_SIG,
+                     "32-byte key, OP_CHECKSIGVERIFY, BIP340 signature over the wrong message")
+        self.attempt("xonly_add", wrong_schnorr, ERR_SCHNORR_SIG,
+                     "32-byte key, OP_CHECKSIGADD, BIP340 signature over the wrong message")
         self.attempt("single", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "single", key_version=0), bytes(32))], ERR_SIG_SIZE,
                      "48-byte key, BIP340 signature")
 
