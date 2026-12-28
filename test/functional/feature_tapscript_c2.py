@@ -102,6 +102,7 @@ ERR_HASHTYPE = "Invalid SHRINCS signature hash type"
 ERR_SIG = "Invalid SHRINCS signature"
 ERR_VERIFY = "Script failed an OP_CHECKSIGVERIFY operation"
 ERR_SCHNORR_SIZE = "Invalid Schnorr signature size"
+ERR_SCHNORR_HASHTYPE = "Invalid Schnorr signature hash type"
 ERR_MULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_MINIMALIF = "OP_IF/NOTIF argument must be minimal in tapscript"
 ERR_OP_SUCCESS = "OP_SUCCESSx reserved for soft-fork upgrades"
@@ -238,6 +239,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         a = ShrincsKey(b"a")
         b = ShrincsKey(b"b")
         deep = ShrincsKey(b"deep", depth=255)  # the greatest depth of a stateful leaf
+        d1 = ShrincsKey(b"d1", depth=1)  # its signatures are 548 bytes, starting 0xfe
         sk = generate_privkey()
         xpk = compute_xonly_pubkey(sk)[0]
         unknown = bytes([0x01]) + a.pk  # 49 bytes: a key of an unknown type
@@ -245,20 +247,28 @@ class TapscriptC2Test(BitcoinTestFramework):
         sf_counter = 22
         sf_size = len(a.sign(bytes(32), counter=sf_counter))
 
-        def drain(sig_size, weight):
+        def drain(sig_size, weight, add=False):
             """A leaf that drains the budget with 50-weight checks of an unknown key, then checks one SHRINCS
             signature of sig_size bytes charged weight, and the leaf's total charge. Without padding the
             budget falls some 250 short; two dropped witness elements of up to 252 bytes pad it."""
             n = 0
             while True:
                 n += 1
-                script = CScript([OP_2DROP] + [OP_2DUP, OP_CHECKSIGVERIFY] * n + [OP_CHECKSIGVERIFY, a.pk, OP_CHECKSIG])
+                tail = [OP_CHECKSIGVERIFY, OP_0, a.pk, OP_CHECKSIGADD] if add else [OP_CHECKSIGVERIFY, a.pk, OP_CHECKSIG]
+                script = CScript([OP_2DROP] + [OP_2DUP, OP_CHECKSIGVERIFY] * n + tail)
                 stack = [bytes(sig_size), b"\x01", key33, b"", b"", bytes(script), bytes(33 + 32 * 6)]
                 charge = 50 * (n + 1) + weight
                 if charge - (50 + len(ser_string_vector(stack))) >= 250:
                     return script, charge
         mix_stateful, mix_stateful_charge = drain(sf_size, 160)
         mix_stateless, mix_stateless_charge = drain(5777, 750)
+        # The same drains, with OP_CHECKSIGADD as the final, depleting check.
+        add_stateful, add_stateful_charge = drain(sf_size, 160, add=True)
+        add_stateless, add_stateless_charge = drain(5777, 750, add=True)
+
+        def reuse(n):
+            """A leaf that checks one signature n times, by copying it with OP_DUP."""
+            return CScript([OP_DUP, a.pk, OP_CHECKSIGVERIFY] * (n - 1) + [a.pk, OP_CHECKSIG])
         big = bytes(range(256)) * 2 + b"\x07" * (LARGE - 512)
         biggest = b"\x09" * MAX_ELEMENT
         too_big = b"\x09" * (MAX_ELEMENT + 1)
@@ -272,6 +282,12 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("unknown", CScript([unknown, OP_CHECKSIG])),
             ("mix_stateful", mix_stateful),
             ("mix_stateless", mix_stateless),
+            ("add_stateful", add_stateful),
+            ("add_stateless", add_stateless),
+            ("reuse_stateful", reuse(2)),
+            ("reuse_stateless", reuse(7)),
+            ("reuse_stateless_over", reuse(9)),
+            ("depth1", CScript([d1.pk, OP_CHECKSIG])),
             ("unknown_false", CScript([unknown, OP_CHECKSIG, OP_NOT])),
             # Six 80-byte items are dropped, then relay refuses the unknown key as discouraged.
             ("unknown_relay", CScript([OP_2DROP, OP_2DROP, OP_2DROP, unknown, OP_CHECKSIG])),
@@ -324,7 +340,9 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(160)
+        # Nine stateless checks charge 6750, more than the budget of that spend.
+        assert 750 * 9 > self.budget("reuse_stateless_over", [bytes(5777)])
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -396,6 +414,11 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("xonly", sig(a, "xonly"), ERR_SCHNORR_SIZE, "32-byte key, SHRINCS signature")
         self.attempt("single", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "single", key_version=0), bytes(32))], ERR_SIG_SIZE,
                      "48-byte key, BIP340 signature")
+        self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", SIGHASH_ALL, key_version=0), bytes(32)) +
+                                              bytes([SIGHASH_ALL])], None,
+                     "32-byte key, BIP340 signature with an explicit hash type (65 bytes)")
+        self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32)) + b"\x00"],
+                     ERR_SCHNORR_HASHTYPE, "32-byte key, 65-byte signature with explicit hash type 0x00")
 
         self.log.info("Validation weight: 160 or 750 on 48-byte keys, by indicator")
         self.attempt("single", lambda tx, sp: [b"\x01" * 100], ERR_SIG_SIZE, "stateful indicator: charged 160, then verified")
@@ -413,7 +436,9 @@ class TapscriptC2Test(BitcoinTestFramework):
             raise AssertionError(f"{leaf}: no padding reaches {charge}")
 
         for leaf, charge, kwargs, size in [("mix_stateful", mix_stateful_charge, {"counter": sf_counter}, sf_size),
-                                           ("mix_stateless", mix_stateless_charge, {"stateless": True}, 5777)]:
+                                           ("mix_stateless", mix_stateless_charge, {"stateless": True}, 5777),
+                                           ("add_stateful", add_stateful_charge, {"counter": sf_counter}, sf_size),
+                                           ("add_stateless", add_stateless_charge, {"stateless": True}, 5777)]:
             exact, short = pads(leaf, [bytes(size), b"\x01", key33], charge)
             for pad, err, what in [(exact, None, f"budget of exactly {charge} suffices"), (short, ERR_WEIGHT, f"budget of {charge - 1} does not")]:
                 def stack(tx, sp, leaf=leaf, kwargs=kwargs, size=size, pad=pad):
@@ -421,6 +446,17 @@ class TapscriptC2Test(BitcoinTestFramework):
                     assert_equal(len(shrincs_sig), size)
                     return [shrincs_sig, b"\x01", key33] + pad
                 self.attempt(leaf, stack, err, f"checks of an unknown key then one of a SHRINCS key: {what}")
+
+        self.log.info("One SHRINCS signature checked several times: every check is charged")
+        self.attempt("reuse_stateful", sig(a, "reuse_stateful", counter=sf_counter), None, "stateful signature checked twice")
+        self.attempt("reuse_stateless", sig(a, "reuse_stateless", stateless=True), None, "stateless signature checked 7 times (5250 weight)")
+        self.attempt("reuse_stateless_over", sig(a, "reuse_stateless_over", stateless=True), ERR_WEIGHT,
+                     "stateless signature checked 9 times (6750 weight) exceeds the budget")
+
+        self.log.info("The 549-byte stateful signature starting 0xfe: S + 1 bytes from a fresh depth-1 key")
+        self.attempt("depth1", sig(d1, "depth1", SIGHASH_ALL, counter=0), None, "depth-1 stateful signature, explicit SIGHASH_ALL (549 bytes)")
+        self.attempt("depth1", alter(sig(d1, "depth1", counter=0), lambda s: s + b"\x00"), ERR_HASHTYPE,
+                     "depth-1 stateful signature, explicit hash type 0x00 (549 bytes)")
 
         self.log.info("OP_CHECKSIGVERIFY and OP_CHECKSIGADD")
         self.attempt("verify", sig(a, "verify"), None, "OP_CHECKSIGVERIFY, valid signature")
