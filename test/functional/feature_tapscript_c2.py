@@ -170,9 +170,11 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.generate(node, 1)
         return iter(utxos)
 
-    def spend(self):
+    def spend(self, version=2, locktime=0):
         utxo = next(self.utxos)
         tx = CTransaction()
+        tx.version = version
+        tx.nLockTime = locktime
         tx.vin = [CTxIn(utxo[0])]
         tx.vout = [CTxOut(utxo[1].nValue - FEE, self.wallet.get_output_script())]
         return tx, [utxo[1]]
@@ -184,13 +186,13 @@ class TapscriptC2Test(BitcoinTestFramework):
         info = self.tap.leaves[leaf]
         return bytes([info.version + self.tap.negflag]) + self.tap.internal_pubkey + info.merklebranch
 
-    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff):
-        return TaprootSignatureHash(tx, spent, hash_type, 0, scriptpath=True, leaf_script=self.tap.leaves[leaf].script,
+    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff, in_pos=0):
+        return TaprootSignatureHash(tx, spent, hash_type, in_pos, scriptpath=True, leaf_script=self.tap.leaves[leaf].script,
                                     leaf_ver=self.tap.leaves[leaf].version,
                                     codeseparator_pos=codesep, key_version=key_version)
 
-    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None):
-        tx, spent = self.spend()
+    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None, version=2, locktime=0):
+        tx, spent = self.spend(version, locktime)
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
         self.dump.add(tx, spent, 0, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
@@ -212,6 +214,25 @@ class TapscriptC2Test(BitcoinTestFramework):
             tx.wit.vtxinwit[i].scriptWitness.stack = make(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
         self.dump.add(tx, spent, 1, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         self.block_submit([tx], err, msg)
+
+    def attempt_mixed(self, schnorr_sk, shrincs_key, counter, msg):
+        """Spend the "xonly" leaf (secp256k1) at input 0 and the "single" leaf (SHRINCS) at
+        input 1 of one transaction with one output, both under SIGHASH_DEFAULT. Dumps both inputs."""
+        (u0, s0), (u1, s1) = next(self.utxos), next(self.utxos)
+        tx = CTransaction()
+        tx.vin = [CTxIn(u0), CTxIn(u1)]
+        tx.vout = [CTxOut(s0.nValue + s1.nValue - FEE, self.wallet.get_output_script())]
+        spent = [s0, s1]
+        tx.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        stacks = [
+            [sign_schnorr(schnorr_sk, self.sighash(tx, spent, "xonly", key_version=0, in_pos=0), bytes(32))],
+            [shrincs_key.sign(self.sighash(tx, spent, "single", in_pos=1), counter=counter)],
+        ]
+        for i, (leaf, stack) in enumerate(zip(["xonly", "single"], stacks)):
+            tx.wit.vtxinwit[i].scriptWitness.stack = stack + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+        for i, leaf in enumerate(["xonly", "single"]):
+            self.dump.add(tx, spent, i, self.flags, f"c2/{leaf}: {msg}", None, self.requires(leaf))
+        self.block_submit([tx], None, msg)
 
     def relay(self, leaf, make_stack, allowed, msg, reason="bad-witness-nonstandard"):
         """Relay policy: testmempoolaccept takes the spend of leaf, or rejects it for reason."""
@@ -324,7 +345,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(146)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -437,6 +458,11 @@ class TapscriptC2Test(BitcoinTestFramework):
         def hybrid(tx, sp):
             return [a.sign(self.sighash(tx, sp, "hybrid")), sign_schnorr(sk, self.sighash(tx, sp, "hybrid", key_version=0), bytes(32))]
         self.attempt("hybrid", hybrid, None, "secp256k1 and SHRINCS in one script")
+
+        self.log.info("Signature message fields: nVersion, nLockTime, and key versions across inputs")
+        self.attempt("single", sig(a, "single", counter=sf_counter), None, "nVersion 1 and nLockTime 100",
+                     version=1, locktime=100)
+        self.attempt_mixed(sk, a, sf_counter, "two inputs: secp256k1 leaf and SHRINCS leaf, SIGHASH_DEFAULT")
 
         self.log.info("Large elements: moves, copies and consumption")
         for leaf, stack in (("hash", [big]), ("size", [big]), ("drop", [big]), ("nip", [big, b"\x01"]),
