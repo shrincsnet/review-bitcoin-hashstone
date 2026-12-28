@@ -77,6 +77,17 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         }
         BOOST_CHECK(!shrincs::Verify(msg, sig, other_ctx, pubkey));
         BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::span{pubkey}.first(47)));
+        // The key length must be exactly 48 bytes: a valid key with one trailing byte is rejected too.
+        auto longer_key{pubkey};
+        longer_key.push_back(0);
+        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, longer_key));
+        // The key is pk_seed || sl_root || sf_root. Rotating the three 16-byte components must break
+        // verification (skipped if the rotation happens to leave the key unchanged).
+        for (const size_t shift : {size_t{16}, size_t{32}}) {
+            auto rotated{pubkey};
+            std::rotate(rotated.begin(), rotated.begin() + shift, rotated.end());
+            if (rotated != pubkey) BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, rotated));
+        }
     }
     BOOST_CHECK_GE(valid, 25U);
     BOOST_CHECK_GE(stateless, 2U);
