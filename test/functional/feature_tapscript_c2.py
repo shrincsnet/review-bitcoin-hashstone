@@ -324,7 +324,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(144)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -454,6 +454,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("drop", lambda tx, sp: [too_big], ERR_PUSH_SIZE, f"a {MAX_ELEMENT + 1}-byte witness element")
         self.attempt("push_max", lambda tx, sp: [], None, f"a {MAX_ELEMENT}-byte push")
         self.attempt("push_over", lambda tx, sp: [], ERR_PUSH_SIZE, f"a {MAX_ELEMENT + 1}-byte push")
+        self.relay("push_max", lambda tx, sp: [], True, f"a {MAX_ELEMENT}-byte push: the leaf script is not subject to the item cap")
         self.relay("push4", lambda tx, sp: [], False, f"a {MAX_ELEMENT}-byte push by OP_PUSHDATA4: not minimal",
                    reason=ERR_MINIMALDATA)
         self.attempt("push4", lambda tx, sp: [], None, f"a {MAX_ELEMENT}-byte push by OP_PUSHDATA4")
