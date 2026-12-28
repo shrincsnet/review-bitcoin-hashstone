@@ -115,6 +115,8 @@ ERR_WEIGHT = "Too much signature validation relative to witness weight"
 ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty top stack element"
 ERR_EMPTY_PUBKEY = "Empty public key in tapscript"
 ERR_UPGRADABLE = "Public key version reserved for soft-fork upgrades"
+ERR_BAD_OPCODE = "Opcode missing or not understood"
+ERR_MISMATCH = "Witness program hash mismatch"
 
 
 class ShrincsKey:
@@ -189,10 +191,10 @@ class TapscriptC2Test(BitcoinTestFramework):
                                     leaf_ver=self.tap.leaves[leaf].version,
                                     codeseparator_pos=codesep, key_version=key_version)
 
-    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None):
+    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None, control=None):
         tx, spent = self.spend()
         tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+        tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), control if control is not None else self.control(leaf)]
         self.dump.add(tx, spent, 0, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         if relay_error is not None:
             res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
@@ -320,11 +322,21 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("add_num", CScript([a.pk, OP_CHECKSIGADD])),
             # The largest push by OP_PUSHDATA4, which is not minimal.
             ("push4", CScript(bytes([0x4e]) + MAX_ELEMENT.to_bytes(4, "little") + biggest + bytes(CScript([OP_DROP, OP_1])))),
+            # A leaf script over 10,000 bytes (MAX_SCRIPT_SIZE) is valid in 0xc2: 5001 times OP_1 OP_DROP, then OP_1.
+            ("big_script", CScript(bytes([OP_1, OP_DROP]) * 5001 + bytes([OP_1]))),
+            # Scripts that end inside a PUSHDATA length header.
+            ("trunc1", CScript(bytes([0x4c]))),
+            ("trunc2", CScript(bytes([0x4d, 0x01]))),
+            ("trunc4", CScript(bytes([0x4e, 0x01, 0x00, 0x00]))),
+            # Opcode 0xff is not an OP_SUCCESSx.
+            ("op_ff", CScript(bytes([0xff]))),
+            ("ff_unexec", CScript(bytes([0x00, 0x63, 0xff, 0x68, 0x51]))),
+            ("ff_success", CScript(bytes([0xff, 0x50]))),
         ]
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(152)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -466,6 +478,28 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("multisig", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIG is disabled")
         self.attempt("minimalif", lambda tx, sp: [b"\x02"], ERR_MINIMALIF, "OP_IF takes a minimal argument")
         self.attempt("drop", lambda tx, sp: [b""] * 1001, ERR_STACK_SIZE, "1001 initial elements")
+
+        self.log.info("Script size is not limited, and the script must parse")
+        self.attempt("big_script", lambda tx, sp: [], None, "a leaf script over 10,000 bytes")
+        self.attempt("trunc1", lambda tx, sp: [], ERR_BAD_OPCODE, "OP_PUSHDATA1 without its length byte")
+        self.attempt("trunc2", lambda tx, sp: [], ERR_BAD_OPCODE, "OP_PUSHDATA2 with one of two length bytes")
+        self.attempt("trunc4", lambda tx, sp: [], ERR_BAD_OPCODE, "OP_PUSHDATA4 with three of four length bytes")
+
+        self.log.info("Opcode 0xff is not an OP_SUCCESSx")
+        self.attempt("op_ff", lambda tx, sp: [], ERR_BAD_OPCODE, "executed 0xff is a bad opcode")
+        self.attempt("ff_unexec", lambda tx, sp: [], None, "unexecuted 0xff is skipped")
+        self.attempt("ff_success", lambda tx, sp: [], None, "0xff followed by OP_SUCCESS80: the pre-scan succeeds")
+
+        self.log.info("The commitment is checked before the OP_SUCCESSx scan")
+
+        def bad_control(leaf, pos):
+            ctrl = bytearray(self.control(leaf))
+            ctrl[pos] ^= 1
+            return bytes(ctrl)
+        self.attempt("success_wins", lambda tx, sp: [], ERR_MISMATCH, "OP_SUCCESSx leaf with a flipped Merkle path",
+                     control=bad_control("success_wins", -1))
+        self.attempt("success_wins", lambda tx, sp: [], ERR_MISMATCH, "OP_SUCCESSx leaf with a wrong internal key",
+                     control=bad_control("success_wins", 1))
 
         self.log.info("Leaf version 0xc0 has none of it, and other leaf versions stay undefined")
         self.attempt("c0_single", lambda tx, sp: [b"\x01"], None, "48-byte key in leaf version 0xc0: an unknown type",
