@@ -242,6 +242,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         xpk = compute_xonly_pubkey(sk)[0]
         unknown = bytes([0x01]) + a.pk  # 49 bytes: a key of an unknown type
         key33 = b"\x02" + bytes(32)  # a key of an unknown type, 50 weight per check
+        key66 = b"\x03" + bytes(65)  # a 66-byte key, only ever given an empty signature below
         sf_counter = 22
         sf_size = len(a.sign(bytes(32), counter=sf_counter))
 
@@ -278,6 +279,10 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("unknownadd", CScript([OP_0, unknown, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
             ("xonly", CScript([xpk, OP_CHECKSIG])),
             ("empty_key", CScript([b"", OP_CHECKSIG])),
+            ("unknown_verify", CScript([unknown, OP_CHECKSIGVERIFY, OP_1])),
+            ("empty_verify", CScript([b"", OP_CHECKSIGVERIFY, OP_1])),
+            ("add4", CScript([a.pk, OP_CHECKSIG, xpk, OP_CHECKSIGADD, unknown, OP_CHECKSIGADD,
+                              key66, OP_CHECKSIGADD, 3, OP_NUMEQUAL])),
             # Moves, copies and consumption of large elements.
             ("hash", CScript([OP_SHA256, hashlib.sha256(big).digest(), OP_EQUAL])),
             ("size", CScript([OP_SIZE, LARGE, OP_EQUALVERIFY, OP_DROP, OP_1])),
@@ -324,7 +329,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(159)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -389,6 +394,30 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("unknownadd", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, OP_CHECKSIGADD: adds 1")
         self.attempt("empty_key", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, empty signature: fails")
         self.attempt("empty_key", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "empty key, signature: fails")
+
+        self.log.info("Unknown keys read no hash type: signatures ending in any byte pass")
+        for size in (65, 133):
+            for last in (0x00, 0x04, 0x80, 0x84, 0xff):
+                unknown_sig = b"\x01" * (size - 1) + bytes([last])
+                self.attempt("unknown", lambda tx, sp, s=unknown_sig: [s], None,
+                             f"49-byte key, {size}-byte signature ending in {last:#04x}")
+
+        self.log.info("OP_CHECKSIGVERIFY with a 49-byte key and with an empty key")
+        self.attempt("unknown_verify", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, OP_CHECKSIGVERIFY, signature: continues")
+        self.attempt("unknown_verify", lambda tx, sp: [b""], ERR_VERIFY, "49-byte key, OP_CHECKSIGVERIFY, empty signature: fails")
+        self.attempt("empty_verify", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, OP_CHECKSIGVERIFY, empty signature: fails")
+        self.attempt("empty_verify", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "empty key, OP_CHECKSIGVERIFY, signature: fails")
+
+        self.log.info("OP_CHECKSIGADD over four keys of different types")
+
+        def add4_stack(sig_a):
+            return lambda tx, sp: [b"", b"\x01" * LARGE,
+                                   sign_schnorr(sk, self.sighash(tx, sp, "add4", key_version=0), bytes(32)),
+                                   sig_a(tx, sp)[0]]
+        self.attempt("add4", add4_stack(sig(a, "add4", counter=sf_counter)), None,
+                     "3-of-4 with SHRINCS, BIP340 and unknown keys signing and an empty 66-byte key signature")
+        self.attempt("add4", add4_stack(lambda tx, sp: [b""]), ERR_EVAL_FALSE,
+                     "4-key threshold with empty signatures at two positions: sum is 2")
 
         self.log.info("The key alone selects the scheme")
         self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32))], None,
