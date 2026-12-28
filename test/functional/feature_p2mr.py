@@ -10,7 +10,7 @@ key. Leaves of version 0xc0 run as BIP 342 tapscript, at every depth of the
 tree, including a tree of a single leaf. Leaves of version 0xc2
 (bip-tapscript-c2) run as they do in Taproot; other leaf versions succeed.
 
-Spends go in blocks: relay policy does not concern this test.
+Spends go in blocks, except for the relay-policy checks of witness item limits.
 """
 
 import hashlib
@@ -257,7 +257,13 @@ class P2MRTest(BitcoinTestFramework):
         decoded = self.nodes[0].decodescript(tree.spk.hex())
         assert_equal(decoded["type"], "witness_v2_p2mr")
         assert "p2sh" not in decoded and "segwit" not in decoded, decoded
-        utxos = self.fund(tree, 6)
+        utxos = self.fund(tree, 8)
+        c2tree = Tree([("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2)])
+        c2utxos = self.fund(c2tree, 1)
+        taproot_spk = CScript([OP_1, pk])
+        funded = self.wallet.send_to(from_node=self.nodes[0], scriptPubKey=taproot_spk, amount=AMOUNT)
+        taproot_utxo = (COutPoint(int(funded["txid"], 16), funded["sent_vout"]), CTxOut(AMOUNT, taproot_spk))
+        self.generate(self.nodes[0], 1)
 
         def leaf_spend(name, make_stack, annex=None):
             tx, spent = self.spend(next(utxos))
@@ -273,6 +279,19 @@ class P2MRTest(BitcoinTestFramework):
         self.log.info("Relay: P2MR has Taproot's tapscript stack item limit of 80 bytes")
         res = self.nodes[0].testmempoolaccept([leaf_spend("drop", lambda tx, sp: schnorr(tree, "drop")(tx, sp) + [b"\x01" * 81])])[0]
         assert_equal(res["reject-reason"], "bad-witness-nonstandard")
+        res = self.nodes[0].testmempoolaccept([leaf_spend("drop", lambda tx, sp: schnorr(tree, "drop")(tx, sp) + [b"\x01" * 80])])[0]
+        assert res["allowed"], res
+        self.log.info("Relay: a one-element P2MR witness reaches script validation; so does a lone 0x50-led Taproot element")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [tree.control("future")]
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert not res["allowed"] and ERR_MISMATCH in res["reject-reason"], res
+        tx, spent = self.spend(taproot_utxo)
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x50" + bytes(63)]
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert not res["allowed"] and ERR_SIG in res["reject-reason"], res
         self.log.info("Relay: an annex, and a leaf version other than 0xc0 and 0xc2, are non-standard")
         annex = bytes([ANNEX_TAG])
         res = self.nodes[0].testmempoolaccept([leaf_spend("secp", schnorr(tree, "secp", annex), annex=annex)])[0]
@@ -283,6 +302,12 @@ class P2MRTest(BitcoinTestFramework):
         assert_equal(self.nodes[0].getdeploymentinfo()["deployments"]["hashstone"], {"type": "buried", "active": False, "height": 100000})
         res = self.nodes[0].testmempoolaccept([secp_spend()])[0]
         assert not res["allowed"] and "Witness version reserved for soft-fork upgrades" in res["reject-reason"], res
+        self.log.info("Before activation an oversized item of leaf version 0xc2 is still non-standard")
+        tx, spent = self.spend(next(c2utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x07" * 5779, bytes(c2tree.leaves["c2_drop"][1]), c2tree.control("c2_drop")]
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert_equal(res["reject-reason"], "bad-witness-nonstandard")
         self.log.info("Before activation a P2MR spend is not checked: a block takes an invalid signature")
         tx, spent = self.spend(next(utxos))
         tx.wit.vtxinwit = [CTxInWitness()]
@@ -305,7 +330,7 @@ class P2MRTest(BitcoinTestFramework):
         tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
                       ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
-        utxos = self.fund(tree, 7)
+        utxos = self.fund(tree, 9)
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
         self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
@@ -323,6 +348,17 @@ class P2MRTest(BitcoinTestFramework):
                                                   [bytes(tree.leaves["shrincs"][1]), tree.control("shrincs")])
         res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
         assert res["allowed"], res
+
+        self.log.info("Relay: items of leaf version 0xc2 in a P2MR leaf are standard up to 5778 bytes")
+        for size, allowed in ((5778, True), (5779, False)):
+            tx, spent = self.spend(next(utxos))
+            tx.wit.vtxinwit = [CTxInWitness()]
+            tx.wit.vtxinwit[0].scriptWitness.stack = [b"\x07" * size, bytes(tree.leaves["c2_drop"][1]), tree.control("c2_drop")]
+            res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+            if allowed:
+                assert res["allowed"], res
+            else:
+                assert_equal(res["reject-reason"], "bad-witness-nonstandard")
 
     def p521_keys(self, sk, pk):
         """P-521 keys (bip-tapscript-c2) in P2MR leaves, as in Taproot script paths."""
