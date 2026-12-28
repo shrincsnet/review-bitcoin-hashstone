@@ -39,6 +39,7 @@ from test_framework.messages import (
 from test_framework.script import (
     ANNEX_TAG,
     CScript,
+    CScriptOp,
     LEAF_VERSION_TAPSCRIPT,
     LEAF_VERSION_TAPSCRIPT_C2,
     OP_1,
@@ -78,6 +79,7 @@ ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
 REQUIRES = {
     "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
     "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
+    "success_c2": {"TAPSCRIPT_C2"}, "success_d2": {"TAPSCRIPT_C2"},
 }
 
 
@@ -223,6 +225,7 @@ class P2MRTest(BitcoinTestFramework):
 
         self.shrincs_keys()
         self.p521_keys(sk, pk)
+        self.success_keys()
 
         self.log.info("Tapscript's consensus limits apply unchanged, as in a Taproot script path")
         utxos = self.fund(tree, 4)
@@ -323,6 +326,38 @@ class P2MRTest(BitcoinTestFramework):
                                                   [bytes(tree.leaves["shrincs"][1]), tree.control("shrincs")])
         res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
         assert res["allowed"], res
+
+    def success_keys(self):
+        """OP_SUCCESSx in P2MR leaves: precedence over the element limit, with an annex, and under relay policy."""
+        annex = bytes([ANNEX_TAG])
+        oversized = b"\x07" * 6001
+        tree = Tree([("success_c2", CScript([CScriptOp(0xbb)]), LEAF_VERSION_TAPSCRIPT_C2),
+                     [("success_c0", CScript([CScriptOp(0xbb)]), LEAF_VERSION_TAPSCRIPT),
+                      ("success_d2", CScript([CScriptOp(0xd2)]), LEAF_VERSION_TAPSCRIPT_C2)]])
+        utxos = self.fund(tree, 6)
+
+        self.log.info("OP_SUCCESSx runs in P2MR leaves, before the element limit")
+        self.attempt(utxos, tree, "success_c2", lambda tx, sp: [oversized], None,
+                     "OP_SUCCESS187 in leaf version 0xc2 with a 6001-byte element")
+        self.attempt(utxos, tree, "success_c0", lambda tx, sp: [oversized], None,
+                     "OP_SUCCESS187 in leaf version 0xc0 with a 6001-byte element")
+        self.attempt(utxos, tree, "success_c2", lambda tx, sp: [oversized], None,
+                     "OP_SUCCESS187 in leaf version 0xc2 with an annex and a 6001-byte element", annex=annex)
+        self.attempt(utxos, tree, "success_d2", lambda tx, sp: [], None, "OP_SUCCESS210 in leaf version 0xc2")
+
+        self.log.info("Relay: OP_SUCCESSx is discouraged in a P2MR leaf")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(tree.leaves["success_d2"][1]), tree.control("success_d2")]
+        res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+        assert not res["allowed"] and "OP_SUCCESSx reserved for soft-fork upgrades" in res["reject-reason"], res
+
+        self.log.info("A two-element witness [OP_SUCCESSx script, annex] fails before any leaf is decoded")
+        tx, spent = self.spend(next(utxos))
+        tx.wit.vtxinwit = [CTxInWitness()]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(tree.leaves["success_c2"][1]), annex]
+        self.dump.add(tx, spent, 0, FLAGS_ALL, "p2mr/short: OP_SUCCESSx script and annex only", ERR_MISMATCH, ["P2MR"])
+        self.block_submit([tx], ERR_MISMATCH, "OP_SUCCESSx script and annex only")
 
     def p521_keys(self, sk, pk):
         """P-521 keys (bip-tapscript-c2) in P2MR leaves, as in Taproot script paths."""
