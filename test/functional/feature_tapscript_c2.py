@@ -41,6 +41,7 @@ from test_framework.messages import (
     CTxOut,
     ser_string_vector,
 )
+from test_framework.ripemd160 import ripemd160
 from test_framework.script import (
     CScript,
     CScriptOp,
@@ -56,6 +57,7 @@ from test_framework.script import (
     OP_2SWAP,
     OP_3DUP,
     OP_CHECKMULTISIG,
+    OP_CHECKMULTISIGVERIFY,
     OP_CHECKSIG,
     OP_CHECKSIGADD,
     OP_CHECKSIGVERIFY,
@@ -66,6 +68,8 @@ from test_framework.script import (
     OP_EQUAL,
     OP_EQUALVERIFY,
     OP_FROMALTSTACK,
+    OP_HASH160,
+    OP_HASH256,
     OP_IF,
     OP_IFDUP,
     OP_NIP,
@@ -73,8 +77,10 @@ from test_framework.script import (
     OP_NUMEQUAL,
     OP_OVER,
     OP_PICK,
+    OP_RIPEMD160,
     OP_ROLL,
     OP_ROT,
+    OP_SHA1,
     OP_SHA256,
     OP_SIZE,
     OP_SWAP,
@@ -262,6 +268,12 @@ class TapscriptC2Test(BitcoinTestFramework):
         big = bytes(range(256)) * 2 + b"\x07" * (LARGE - 512)
         biggest = b"\x09" * MAX_ELEMENT
         too_big = b"\x09" * (MAX_ELEMENT + 1)
+        big521 = bytes(range(256)) * 2 + b"\x07" * 9
+        big6000 = bytes(range(256)) * 23 + b"\x07" * 112
+        assert len(big521) == 521 and len(big6000) == MAX_ELEMENT
+        # With 999 stack elements and the index pushed, the stack is exactly 1000 long: index 998 is the deepest.
+        deepest = 998
+        drops = [OP_2DROP] * ((deepest - 1) // 2) + [OP_DROP] * ((deepest - 1) % 2)
         leaves = [
             ("single", CScript([a.pk, OP_CHECKSIG])),
             ("deep", CScript([deep.pk, OP_CHECKSIG])),
@@ -303,6 +315,21 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("push_over", CScript([too_big, OP_DROP, OP_1])),
             ("push_only", CScript([big])),
             ("success_wins", CScript([CScriptOp(0xbb)])),
+            # OP_PICK and OP_ROLL on large items: the witness holds the expected SHA256 digest.
+            ("pick0", CScript([OP_0, OP_PICK, OP_SHA256, OP_ROT, OP_EQUALVERIFY])),
+            ("roll0", CScript([OP_0, OP_ROLL, OP_DUP, OP_SHA256, OP_ROT, OP_EQUALVERIFY])),
+            ("pick_deep", CScript([deepest, OP_PICK, OP_SHA256, OP_EQUALVERIFY] + drops)),
+            ("roll_deep", CScript([deepest, OP_ROLL, OP_DUP, OP_SHA256, OP_ROT, OP_EQUALVERIFY, OP_TOALTSTACK] + drops + [OP_FROMALTSTACK])),
+            # All four other hash opcodes on a large element.
+            ("hashes", CScript([OP_DUP, OP_RIPEMD160, ripemd160(big), OP_EQUALVERIFY,
+                                OP_DUP, OP_SHA1, hashlib.sha1(big).digest(), OP_EQUALVERIFY,
+                                OP_DUP, OP_HASH160, ripemd160(hashlib.sha256(big).digest()), OP_EQUALVERIFY,
+                                OP_HASH256, hashlib.sha256(hashlib.sha256(big).digest()).digest(), OP_EQUAL])),
+            # OP_CHECKMULTISIG(VERIFY) fails only when executed.
+            ("ms_skip", CScript([OP_0, OP_IF, OP_CHECKMULTISIG, OP_ENDIF, OP_1])),
+            ("msv_skip", CScript([OP_0, OP_IF, OP_CHECKMULTISIGVERIFY, OP_ENDIF, OP_1])),
+            ("ms_run", CScript([OP_1, OP_IF, OP_CHECKMULTISIG, OP_ENDIF, OP_1])),
+            ("msv_run", CScript([OP_1, OP_IF, OP_CHECKMULTISIGVERIFY, OP_ENDIF, OP_1])),
             # What 0xc2 keeps of tapscript, and the same opcodes, keys and sizes in leaf version 0xc0.
             ("success_d2", CScript([CScriptOp(0xd2)])),
             ("multisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG])),
@@ -324,7 +351,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(157)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -466,6 +493,26 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("multisig", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIG is disabled")
         self.attempt("minimalif", lambda tx, sp: [b"\x02"], ERR_MINIMALIF, "OP_IF takes a minimal argument")
         self.attempt("drop", lambda tx, sp: [b""] * 1001, ERR_STACK_SIZE, "1001 initial elements")
+        self.attempt("success_wins", lambda tx, sp: [b""] * 1001, None, "OP_SUCCESS187 precedes the 1000-element stack limit")
+
+        self.log.info("OP_CHECKMULTISIG(VERIFY) fails only when executed")
+        self.attempt("ms_skip", lambda tx, sp: [], None, "OP_CHECKMULTISIG in an unexecuted branch")
+        self.attempt("msv_skip", lambda tx, sp: [], None, "OP_CHECKMULTISIGVERIFY in an unexecuted branch")
+        self.attempt("ms_run", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIG in an executed branch")
+        self.attempt("msv_run", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIGVERIFY in an executed branch")
+
+        self.log.info("OP_PICK and OP_ROLL on large elements, at index 0 and the deepest index")
+        for item in (big521, big6000):
+            digest = hashlib.sha256(item).digest()
+            for leaf in ("pick0", "roll0"):
+                self.attempt(leaf, lambda tx, sp, item=item, digest=digest: [digest, item], None,
+                             f"{leaf} of a {len(item)}-byte element, hashed and left as the result")
+            for leaf in ("pick_deep", "roll_deep"):
+                self.attempt(leaf, lambda tx, sp, item=item, digest=digest: [item] + [b"\x01"] * (deepest - 1) + [digest], None,
+                             f"{leaf} of a {len(item)}-byte element at index {deepest}, hashed and left as the result")
+
+        self.log.info("RIPEMD160, SHA1, HASH160 and HASH256 of a large element")
+        self.attempt("hashes", lambda tx, sp: [big], None, f"four hash opcodes on a {LARGE}-byte element")
 
         self.log.info("Leaf version 0xc0 has none of it, and other leaf versions stay undefined")
         self.attempt("c0_single", lambda tx, sp: [b"\x01"], None, "48-byte key in leaf version 0xc0: an unknown type",
