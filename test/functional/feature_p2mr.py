@@ -50,6 +50,10 @@ from test_framework.script import (
     OP_DROP,
     OP_FALSE,
     OP_NUMEQUAL,
+    SIGHASH_ALL,
+    SIGHASH_ANYONECANPAY,
+    SIGHASH_NONE,
+    SIGHASH_SINGLE,
     TaprootSignatureHash,
     taproot_tree_helper,
 )
@@ -62,6 +66,7 @@ AMOUNT = 100_000
 FEE = 10_000
 
 ERR_SIG = "Invalid Schnorr signature"
+ERR_HASHTYPE = "Invalid Schnorr signature hash type"
 ERR_P521_SIG = "Invalid P-521 signature"
 ERR_MISMATCH = "Witness program hash mismatch"
 ERR_CONTROL_SIZE = "Invalid Taproot control block size"
@@ -152,9 +157,9 @@ class P2MRTest(BitcoinTestFramework):
         return tx, [utxo[1]]
 
     @staticmethod
-    def sighash(tx, spent, tree, name, key_version=0, annex=None):
+    def sighash(tx, spent, tree, name, key_version=0, annex=None, hash_type=0, input_index=0):
         version, script, _ = tree.leaves[name]
-        return TaprootSignatureHash(tx, spent, 0, 0, scriptpath=True, leaf_script=script, leaf_ver=version,
+        return TaprootSignatureHash(tx, spent, hash_type, input_index, scriptpath=True, leaf_script=script, leaf_ver=version,
                                     codeseparator_pos=0xffffffff, annex=annex, key_version=key_version)
 
     def attempt(self, utxos, tree, name, make_stack, err, msg, *, control=None, annex=None):
@@ -167,6 +172,24 @@ class P2MRTest(BitcoinTestFramework):
         tx.wit.vtxinwit[0].scriptWitness.stack = stack
         requires = {"P2MR"} | REQUIRES.get(name, set())
         self.dump.add(tx, spent, 0, FLAGS_ALL, f"p2mr/{name}: {msg}", err, requires)
+        self.block_submit([tx], err, msg)
+
+    def attempt_two_inputs(self, utxos, tree, name, make_stack, err, msg, index):
+        """Spend two outputs of tree into one output; make_stack(tx, spent, i) gives input i's witness items.
+
+        Every input runs, in order, so err is the error of the first failing input; index is the input
+        recorded in the script-asset dump."""
+        first, second = next(utxos), next(utxos)
+        tx = CTransaction()
+        tx.vin = [CTxIn(first[0]), CTxIn(second[0])]
+        tx.vout = [CTxOut(first[1].nValue + second[1].nValue - FEE, self.wallet.get_output_script())]
+        spent = [first[1], second[1]]
+        _, script, _ = tree.leaves[name]
+        tx.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
+        for i in range(2):
+            tx.wit.vtxinwit[i].scriptWitness.stack = make_stack(tx, spent, i) + [bytes(script), tree.control(name)]
+        requires = {"P2MR"} | REQUIRES.get(name, set())
+        self.dump.add(tx, spent, index, FLAGS_ALL, f"p2mr/{name}: {msg}", err, requires)
         self.block_submit([tx], err, msg)
 
     def run_test(self):
@@ -221,6 +244,7 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"", b""], ERR_EVAL_FALSE, "empty signatures leave 0")
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"\x01" * 64, b""], ERR_SIG, "invalid signature")
 
+        self.sighash_types(sk, pk)
         self.shrincs_keys()
         self.p521_keys(sk, pk)
 
@@ -291,21 +315,47 @@ class P2MRTest(BitcoinTestFramework):
         self.block_submit([tx], None, "invalid signature before activation")
         self.dump.write()
 
+    def sighash_types(self, sk, pk):
+        """Explicit hash types, a second input, undefined hash types and an unmatched SIGHASH_SINGLE, in a 0xc0 leaf."""
+        tree = Tree([("secp", CScript([pk, OP_CHECKSIG]))])
+        utxos = self.fund(tree, 14)
+
+        def sign(ht):
+            def make(tx, sp, i=0):
+                sig = sign_schnorr(sk, self.sighash(tx, sp, tree, "secp", hash_type=ht, input_index=i), bytes(32))
+                return [sig + bytes([ht])] if ht else [sig]
+            return make
+
+        def undefined(ht):
+            return lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, tree, "secp"), bytes(32)) + bytes([ht])]
+
+        self.log.info("P2MR 0xc0 leaves: explicit hash types, a later input, undefined hash types")
+        for ht, label in ((SIGHASH_ALL, "SIGHASH_ALL"), (SIGHASH_NONE, "SIGHASH_NONE"), (SIGHASH_SINGLE, "SIGHASH_SINGLE"),
+                          (SIGHASH_ALL | SIGHASH_ANYONECANPAY, "SIGHASH_ALL|SIGHASH_ANYONECANPAY")):
+            self.attempt(utxos, tree, "secp", sign(ht), None, f"explicit {label}")
+        for ht in (0x00, 0x04, 0x80, 0x84):
+            self.attempt(utxos, tree, "secp", undefined(ht), ERR_HASHTYPE, f"undefined hash type {ht:#04x}")
+        self.attempt_two_inputs(utxos, tree, "secp", sign(0), None, "two inputs, the second signed at SIGHASH_DEFAULT", 1)
+        self.attempt_two_inputs(utxos, tree, "secp", sign(SIGHASH_ALL | SIGHASH_ANYONECANPAY), None,
+                                "two inputs, the second signed at SIGHASH_ALL|SIGHASH_ANYONECANPAY", 1)
+        self.attempt_two_inputs(utxos, tree, "secp", sign(SIGHASH_SINGLE), ERR_HASHTYPE,
+                                "two inputs, one output: SIGHASH_SINGLE of the second input has no output", 1)
+
     def shrincs_keys(self):
         """Leaves of version 0xc2 (bip-tapscript-c2), with SHRINCS keys and large elements, as in Taproot script paths."""
         sk = generate_privkey()
         pk = compute_xonly_pubkey(sk)[0]
         sh_sk, sh_pk = shrincs.shrincs_keygen(hashlib.sha384(b"p2mr").digest(), bytes([0, 4]))
 
-        def shrincs_sig(tree, name, counter):
-            return lambda tx, sp: [shrincs.shrincs_sign(self.sighash(tx, sp, tree, name, key_version=0x03), b"bitcoin/tapscript",
+        def shrincs_sig(tree, name, counter, key_version=0x03):
+            return lambda tx, sp: [shrincs.shrincs_sign(self.sighash(tx, sp, tree, name, key_version=key_version), b"bitcoin/tapscript",
                                                         sh_sk, counter, None)]
 
         self.log.info("SHRINCS keys run in P2MR leaves")
         tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
                       ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
-        utxos = self.fund(tree, 7)
+        utxos = self.fund(tree, 13)
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
         self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
@@ -315,6 +365,12 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+        for ht in (0x00, 0x04, 0x80, 0x84):
+            self.attempt(utxos, tree, "shrincs", lambda tx, sp, ht=ht: [shrincs_sig(tree, "shrincs", 0)(tx, sp)[0] + bytes([ht])],
+                         ERR_HASHTYPE, f"SHRINCS key, undefined hash type {ht:#04x}")
+        for kv in (0x04, 0x00):
+            self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0, key_version=kv), ERR_SHRINCS_SIG,
+                         f"SHRINCS key, signature made with key_version {kv:#04x}")
 
         self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
         tx, spent = self.spend(next(utxos))
@@ -329,16 +385,21 @@ class P2MRTest(BitcoinTestFramework):
         p521_sk = (7).to_bytes(p521.SIZE, "big")
         p521_pk = p521.pubkey_gen(p521_sk)
 
-        def p521_sig(tree, name):
-            return lambda tx, sp: [p521.sign(self.sighash(tx, sp, tree, name, key_version=0x04), p521_sk, bytes(32))]
+        def p521_sig(tree, name, key_version=0x04):
+            return lambda tx, sp: [p521.sign(self.sighash(tx, sp, tree, name, key_version=key_version), p521_sk, bytes(32))]
 
         self.log.info("P-521 keys run in P2MR leaves")
         tree = Tree([("p521", CScript([p521_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      ("reuse", CScript([p521_pk] + [OP_2DUP, OP_CHECKSIGVERIFY] * 3 + [OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2)])
-        utxos = self.fund(tree, 4)
+        utxos = self.fund(tree, 9)
         self.attempt(utxos, tree, "p521", p521_sig(tree, "p521"), None, "P-521 key, valid signature")
         self.attempt(utxos, tree, "p521", lambda tx, sp: [b"\x01" * 132], ERR_P521_SIG, "P-521 key, invalid signature")
         self.attempt(utxos, tree, "reuse", p521_sig(tree, "reuse"), ERR_WEIGHT, "four P-521 checks exhaust the budget")
+        for ht in (0x00, 0x04, 0x80, 0x84):
+            self.attempt(utxos, tree, "p521", lambda tx, sp, ht=ht: [p521_sig(tree, "p521")(tx, sp)[0] + bytes([ht])],
+                         ERR_HASHTYPE, f"P-521 key, undefined hash type {ht:#04x}")
+        self.attempt(utxos, tree, "p521", p521_sig(tree, "p521", key_version=0x03), ERR_P521_SIG,
+                     "P-521 key, signature made with key_version 0x03")
         self.log.info("Relay: a P-521 signature in a P2MR leaf")
         tx, spent = self.spend(next(utxos))
         tx.wit.vtxinwit = [CTxInWitness()]
