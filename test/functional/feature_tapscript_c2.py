@@ -184,22 +184,23 @@ class TapscriptC2Test(BitcoinTestFramework):
         info = self.tap.leaves[leaf]
         return bytes([info.version + self.tap.negflag]) + self.tap.internal_pubkey + info.merklebranch
 
-    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff):
+    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff, annex=None):
         return TaprootSignatureHash(tx, spent, hash_type, 0, scriptpath=True, leaf_script=self.tap.leaves[leaf].script,
                                     leaf_ver=self.tap.leaves[leaf].version,
-                                    codeseparator_pos=codesep, key_version=key_version)
+                                    codeseparator_pos=codesep, key_version=key_version, annex=annex)
 
-    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None):
+    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None, annex=None):
         tx, spent = self.spend()
         tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+        tx.wit.vtxinwit[0].scriptWitness.stack = (make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)] +
+                                                  ([annex] if annex is not None else []))
         self.dump.add(tx, spent, 0, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         if relay_error is not None:
             res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
             assert not res["allowed"] and relay_error in res["reject-reason"], res
         self.block_submit([tx], err, msg)
 
-    def attempt_unmatched_single(self, leaf, first_stack, make_stack, err, msg):
+    def attempt_unmatched_single(self, leaf, first_stack, make_stack, err, msg, annex=None):
         """Spend leaf at inputs 0 and 1 of a transaction with one output, so that a
         SIGHASH_SINGLE signature at input 1 has no output to sign. Dumps input 1."""
         (u0, s0), (u1, s1) = next(self.utxos), next(self.utxos)
@@ -209,7 +210,8 @@ class TapscriptC2Test(BitcoinTestFramework):
         spent = [s0, s1]
         tx.wit.vtxinwit = [CTxInWitness(), CTxInWitness()]
         for i, make in enumerate([first_stack, make_stack]):
-            tx.wit.vtxinwit[i].scriptWitness.stack = make(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+            tx.wit.vtxinwit[i].scriptWitness.stack = (make(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)] +
+                                                      ([annex] if annex is not None and i == 1 else []))
         self.dump.add(tx, spent, 1, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         self.block_submit([tx], err, msg)
 
@@ -314,6 +316,10 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("c4", CScript([OP_0]), 0xc4),
             # OP_CODESEPARATOR, too few stack items, and the number of OP_CHECKSIGADD.
             ("codesep", CScript([OP_CODESEPARATOR, a.pk, OP_CHECKSIG])),
+            # OP_CODESEPARATOR at opcode index 2, but at byte offset 42 after a 40-byte push.
+            ("codesep_push", CScript([b"\x07" * 40, OP_DROP, OP_CODESEPARATOR, a.pk, OP_CHECKSIG])),
+            # An unexecuted OP_CODESEPARATOR at index 2, then an executed one at index 4.
+            ("codesep_if", CScript([OP_0, OP_IF, OP_CODESEPARATOR, OP_ENDIF, OP_CODESEPARATOR, a.pk, OP_CHECKSIG])),
             ("under", CScript([OP_CHECKSIG])),
             ("under_verify", CScript([OP_CHECKSIGVERIFY, OP_1])),
             ("under_add", CScript([OP_CHECKSIGADD])),
@@ -324,12 +330,13 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(160)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
             codesep = kwargs.pop("codesep", 0xffffffff)
-            return lambda tx, sp: [key.sign(self.sighash(tx, sp, leaf, hash_type, key_version, codesep), **kwargs) +
+            annex = kwargs.pop("annex", None)
+            return lambda tx, sp: [key.sign(self.sighash(tx, sp, leaf, hash_type, key_version, codesep, annex), **kwargs) +
                                    (bytes([hash_type]) if hash_type else b"")]
 
         def alter(make, fn):
@@ -373,6 +380,32 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.log.info("OP_CODESEPARATOR: the signature commits to the position of the last one executed")
         self.attempt("codesep", sig(a, "codesep", codesep=0, counter=sf_counter), None, "signature with codeseparator position 0")
         self.attempt("codesep", sig(a, "codesep", counter=sf_counter), ERR_SIG, "signature without the codeseparator position")
+        # The position is the opcode index: a push counts as one opcode, whatever its length.
+        self.attempt("codesep_push", sig(a, "codesep_push", codesep=2, counter=sf_counter), None,
+                     "codeseparator after a 40-byte push: opcode index 2")
+        self.attempt("codesep_push", sig(a, "codesep_push", codesep=42, counter=sf_counter), ERR_SIG,
+                     "codeseparator after a 40-byte push: byte offset 42 is not the position")
+        self.attempt("codesep_push", sig(a, "codesep_push", counter=sf_counter), ERR_SIG,
+                     "codeseparator after a 40-byte push: no position committed")
+        # Unexecuted opcodes count toward the position, and an unexecuted separator is not recorded.
+        self.attempt("codesep_if", sig(a, "codesep_if", codesep=4, counter=sf_counter), None,
+                     "codeseparator after an unexecuted branch: opcode index 4")
+        self.attempt("codesep_if", sig(a, "codesep_if", codesep=3, counter=sf_counter), ERR_SIG,
+                     "codeseparator after an unexecuted branch: executed-opcode count 3 is not the position")
+        self.attempt("codesep_if", sig(a, "codesep_if", codesep=2, counter=sf_counter), ERR_SIG,
+                     "codeseparator after an unexecuted branch: the unexecuted separator's index 2 is not the position")
+
+        self.log.info("Annex with explicit hash types in leaf version 0xc2")
+        annex = b"\x50\x01\x02\x03"
+        for hash_type in (SIGHASH_ALL, 0x02, SIGHASH_SINGLE, 0x81, 0x82, 0x83):
+            self.attempt("single", sig(a, "single", hash_type, annex=annex, counter=sf_counter), None,
+                         f"annex with hash type {hash_type:#04x}", annex=annex)
+        self.attempt("single", sig(a, "single", 0x83, counter=sf_counter), ERR_SIG,
+                     "annex present but not signed, hash type 0x83", annex=annex)
+        self.attempt_unmatched_single("single", sig(a, "single", counter=sf_counter),
+                                      lambda tx, sp: [a.sign(bytes(32), counter=sf_counter) + bytes([0x83])],
+                                      ERR_HASHTYPE, "annex with SIGHASH_SINGLE|ANYONECANPAY without an output at its index",
+                                      annex=annex)
 
         self.log.info("Too few stack items, and the number of OP_CHECKSIGADD")
         self.attempt("under", lambda tx, sp: [b"\x01"], ERR_STACK, "OP_CHECKSIG with one stack item")
