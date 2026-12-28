@@ -12,6 +12,7 @@ src/test/pq_script_assets_tests.cpp, which reads src/test/data/pq_script_assets.
 
 from collections import OrderedDict
 import json
+import os
 
 # Consensus flags of a block where every deployment of this branch is active.
 FLAGS_ALL = "P2SH,DERSIG,CHECKLOCKTIMEVERIFY,CHECKSEQUENCEVERIFY,WITNESS,NULLDUMMY,TAPROOT,P2MR,TAPSCRIPT_C2"
@@ -61,6 +62,13 @@ class AssetDump:
                 existing = json.load(f)
         except FileNotFoundError:
             pass
-        with open(self.path, "w", encoding="utf8") as f:
-            json.dump(existing + self.entries, f, indent=1)
+        if not isinstance(existing, list):
+            raise ValueError(f"{self.path}: expected a JSON array, found {type(existing).__name__}; file left unchanged")
+        combined = existing + self.entries
+        # Write a temporary file next to the target and rename it over the target,
+        # so the target is never emptied if anything fails.
+        tmp_path = self.path + ".tmp"
+        with open(tmp_path, "w", encoding="utf8") as f:
+            json.dump(combined, f, indent=1)
             f.write("\n")
+        os.replace(tmp_path, self.path)
