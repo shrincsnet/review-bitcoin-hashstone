@@ -19,6 +19,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <span>
 #include <string>
 #include <vector>
@@ -156,6 +158,105 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache)
         BOOST_CHECK(reading.VerifyP521Signature(bad_sig, v.pubkey, sighash));
     }
     BOOST_CHECK_EQUAL(checked, 2U);
+}
+
+// Signing with aux_rand32 == NULL is documented as 32 zero bytes. Row 1 of the vector file
+// (secret key 3, zero aux, zero 32-byte message) pins that default to a known signature.
+BOOST_AUTO_TEST_CASE(schnorr_sign_null_aux)
+{
+    const std::vector<P521Vector> vectors{ReadVectors()};
+    BOOST_REQUIRE(!vectors.empty());
+    const P521Vector& row{vectors[0]};
+    BOOST_REQUIRE_EQUAL(row.msg.size(), 32U);
+    BOOST_REQUIRE_EQUAL(row.sig.size(), 132U);
+    BOOST_REQUIRE(row.valid);
+
+    secp521r1_context* ctx{secp521r1_context_create(SECP521R1_CONTEXT_NONE)};
+    BOOST_REQUIRE(ctx != nullptr);
+
+    std::vector<unsigned char> sk(66, 0);
+    sk[65] = 3;
+    secp521r1_keypair kp;
+    BOOST_REQUIRE(secp521r1_keypair_create(ctx, &kp, sk.data()));
+
+    // aux_rand32 == NULL matches the stored signature.
+    std::array<unsigned char, 132> sig_null{};
+    BOOST_REQUIRE(secp521r1_schnorrsig_sign(ctx, sig_null.data(), row.msg.data(), row.msg.size(), &kp, nullptr));
+    BOOST_CHECK(std::equal(sig_null.begin(), sig_null.end(), row.sig.begin()));
+
+    // An explicit all-zero aux gives the same bytes.
+    const std::array<unsigned char, 32> zero_aux{};
+    std::array<unsigned char, 132> sig_zero{};
+    BOOST_REQUIRE(secp521r1_schnorrsig_sign(ctx, sig_zero.data(), row.msg.data(), row.msg.size(), &kp, zero_aux.data()));
+    BOOST_CHECK(sig_zero == sig_null);
+
+    // A non-zero aux gives a different (still valid) signature, so the aux input is used at all.
+    std::array<unsigned char, 32> other_aux{};
+    other_aux[31] = 4;
+    std::array<unsigned char, 132> sig_other{};
+    BOOST_REQUIRE(secp521r1_schnorrsig_sign(ctx, sig_other.data(), row.msg.data(), row.msg.size(), &kp, other_aux.data()));
+    BOOST_CHECK(sig_other != sig_null);
+
+    secp521r1_context_destroy(ctx);
+}
+
+// tweak_add must read the tweak before it clears the key, so a tweak that points into the
+// public key's own bytes behaves like the same tweak in separate storage.
+BOOST_AUTO_TEST_CASE(pubkey_tweak_add_aliased)
+{
+    secp521r1_context* ctx{secp521r1_context_create(SECP521R1_CONTEXT_NONE)};
+    BOOST_REQUIRE(ctx != nullptr);
+
+    const auto all_zero{[](const secp521r1_pubkey& k) {
+        return std::all_of(std::begin(k.data), std::end(k.data), [](unsigned char c) { return c == 0; });
+    }};
+
+    // Try several keys: use the first 66 bytes of each key as the tweak. Those that form a valid
+    // tweak (non-zero, below the group order) exercise the overlap; the others must still agree.
+    size_t accepted{0};
+    for (unsigned char i = 1; i <= 32; ++i) {
+        std::vector<unsigned char> sk(66, 0);
+        sk[65] = i;
+        secp521r1_pubkey pk;
+        BOOST_REQUIRE(secp521r1_ec_pubkey_create(ctx, &pk, sk.data()));
+
+        std::array<unsigned char, 66> tweak;
+        std::memcpy(tweak.data(), pk.data, tweak.size());
+
+        secp521r1_pubkey disjoint{pk};
+        const int ok_disjoint{secp521r1_ec_pubkey_tweak_add(ctx, &disjoint, tweak.data())};
+
+        secp521r1_pubkey aliased{pk};
+        const int ok_aliased{secp521r1_ec_pubkey_tweak_add(ctx, &aliased, aliased.data)};
+
+        BOOST_CHECK_EQUAL(ok_aliased, ok_disjoint);
+        if (ok_disjoint) {
+            ++accepted;
+            BOOST_CHECK_EQUAL(secp521r1_ec_pubkey_cmp(ctx, &aliased, &disjoint), 0);
+            // The tweak was really applied: the result is not the untweaked key.
+            BOOST_CHECK(secp521r1_ec_pubkey_cmp(ctx, &aliased, &pk) != 0);
+        } else {
+            BOOST_CHECK(all_zero(disjoint));
+            BOOST_CHECK(all_zero(aliased));
+        }
+    }
+    BOOST_CHECK(accepted > 0);
+
+    // Cancellation: (sk*G) + (n - sk)*G is infinity, so the call fails and clears the key.
+    // Here sk = 3 and the tweak is n - 3, with n the P-521 group order.
+    std::vector<unsigned char> sk3(66, 0);
+    sk3[65] = 3;
+    secp521r1_pubkey pk3;
+    BOOST_REQUIRE(secp521r1_ec_pubkey_create(ctx, &pk3, sk3.data()));
+    std::vector<unsigned char> neg3{ParseHex(
+        "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        "fffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409")};
+    BOOST_REQUIRE_EQUAL(neg3.size(), 66U);
+    neg3[65] -= 3;
+    BOOST_CHECK_EQUAL(secp521r1_ec_pubkey_tweak_add(ctx, &pk3, neg3.data()), 0);
+    BOOST_CHECK(all_zero(pk3));
+
+    secp521r1_context_destroy(ctx);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
