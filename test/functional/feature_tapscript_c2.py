@@ -115,6 +115,8 @@ ERR_WEIGHT = "Too much signature validation relative to witness weight"
 ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty top stack element"
 ERR_EMPTY_PUBKEY = "Empty public key in tapscript"
 ERR_UPGRADABLE = "Public key version reserved for soft-fork upgrades"
+ERR_SCHNORR = "Invalid Schnorr signature"
+ERR_NONSTANDARD_WITNESS = "bad-witness-nonstandard"
 
 
 class ShrincsKey:
@@ -240,6 +242,11 @@ class TapscriptC2Test(BitcoinTestFramework):
         deep = ShrincsKey(b"deep", depth=255)  # the greatest depth of a stateful leaf
         sk = generate_privkey()
         xpk = compute_xonly_pubkey(sk)[0]
+        c = ShrincsKey(b"c")
+        sk2 = generate_privkey()
+        xpk2 = compute_xonly_pubkey(sk2)[0]
+        sk3 = generate_privkey()
+        xpk3 = compute_xonly_pubkey(sk3)[0]
         unknown = bytes([0x01]) + a.pk  # 49 bytes: a key of an unknown type
         key33 = b"\x02" + bytes(32)  # a key of an unknown type, 50 weight per check
         sf_counter = 22
@@ -276,6 +283,12 @@ class TapscriptC2Test(BitcoinTestFramework):
             # Six 80-byte items are dropped, then relay refuses the unknown key as discouraged.
             ("unknown_relay", CScript([OP_2DROP, OP_2DROP, OP_2DROP, unknown, OP_CHECKSIG])),
             ("unknownadd", CScript([OP_0, unknown, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
+            # A 6000-byte inline key of an unknown type under OP_CHECKSIGADD: the counter ends at 0 or 1.
+            ("bigkey_add0", CScript([OP_0, biggest, OP_CHECKSIGADD, OP_0, OP_NUMEQUAL])),
+            ("bigkey_add1", CScript([OP_0, biggest, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
+            # 2-of-3 with OP_CHECKSIGADD, for 48-byte SHRINCS keys and 32-byte BIP340 keys.
+            ("add3", CScript([a.pk, OP_CHECKSIG, b.pk, OP_CHECKSIGADD, c.pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL])),
+            ("xadd3", CScript([xpk, OP_CHECKSIG, xpk2, OP_CHECKSIGADD, xpk3, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL])),
             ("xonly", CScript([xpk, OP_CHECKSIG])),
             ("empty_key", CScript([b"", OP_CHECKSIG])),
             # Moves, copies and consumption of large elements.
@@ -324,7 +337,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(149)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -387,6 +400,11 @@ class TapscriptC2Test(BitcoinTestFramework):
                      "49-byte key, an unknown type: relay rejects it", relay_error=ERR_UPGRADABLE)
         self.attempt("unknown_false", lambda tx, sp: [b""], None, "49-byte key, empty signature: false")
         self.attempt("unknownadd", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, OP_CHECKSIGADD: adds 1")
+        self.attempt("bigkey_add0", lambda tx, sp: [b""], None,
+                     f"{MAX_ELEMENT}-byte key, OP_CHECKSIGADD, empty signature: adds 0")
+        self.attempt("bigkey_add1", lambda tx, sp: [b"\x01" * MAX_ELEMENT], None,
+                     f"{MAX_ELEMENT}-byte key, OP_CHECKSIGADD, {MAX_ELEMENT}-byte signature: adds 1",
+                     relay_error=ERR_NONSTANDARD_WITNESS)
         self.attempt("empty_key", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, empty signature: fails")
         self.attempt("empty_key", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "empty key, signature: fails")
 
@@ -437,6 +455,26 @@ class TapscriptC2Test(BitcoinTestFramework):
         def hybrid(tx, sp):
             return [a.sign(self.sighash(tx, sp, "hybrid")), sign_schnorr(sk, self.sighash(tx, sp, "hybrid", key_version=0), bytes(32))]
         self.attempt("hybrid", hybrid, None, "secp256k1 and SHRINCS in one script")
+
+        self.log.info("OP_CHECKSIGADD: a wrong non-empty signature in an unneeded slot fails the script")
+
+        def add3(sig_a, sig_b, sig_c):
+            return lambda tx, sp: [sig_c(tx, sp)[0], sig_b(tx, sp)[0], sig_a(tx, sp)[0]]
+
+        def schnorr(key, leaf):
+            return lambda tx, sp: [sign_schnorr(key, self.sighash(tx, sp, leaf, key_version=0), bytes(32))]
+
+        def wrong_shrincs(tx, sp):
+            return [bytes([254]) + b"\x01" * 547]
+
+        self.attempt("add3", add3(sig(a, "add3"), sig(b, "add3"), empty), None,
+                     "48-byte keys, 2-of-3: empty signature in the unneeded slot")
+        self.attempt("add3", add3(sig(a, "add3"), sig(b, "add3"), wrong_shrincs), ERR_SIG,
+                     "48-byte keys, 2-of-3: wrong signature in the unneeded slot")
+        self.attempt("xadd3", add3(schnorr(sk, "xadd3"), schnorr(sk2, "xadd3"), empty), None,
+                     "32-byte keys, 2-of-3: empty signature in the unneeded slot")
+        self.attempt("xadd3", add3(schnorr(sk, "xadd3"), schnorr(sk2, "xadd3"), schnorr(sk, "xadd3")), ERR_SCHNORR,
+                     "32-byte keys, 2-of-3: wrong signature in the unneeded slot")
 
         self.log.info("Large elements: moves, copies and consumption")
         for leaf, stack in (("hash", [big]), ("size", [big]), ("drop", [big]), ("nip", [big, b"\x01"]),
