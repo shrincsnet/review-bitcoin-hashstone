@@ -107,6 +107,23 @@ BOOST_AUTO_TEST_CASE(signature_size)
         {255, 5777}, {254, 548}, {247, 660}, {246, 677}, {239, 789}, {238, 806}, {231, 918}, {230, 935},
         {223, 1047}, {222, 1063}, {191, 1559}, {190, 1575}, {1, 4599}, {0, 4615}};
     for (const auto& [indicator, size] : sizes) BOOST_CHECK_EQUAL(shrincs::SignatureSize(indicator), size);
+
+    // Every indicator byte, against the field sum of BIP 363 written out here independently of
+    // the implementation: indicator byte, randomizer, leaf index, counter, 32 WOTS+C chains
+    // and one authentication path node per level of depth.
+    BOOST_CHECK_EQUAL(shrincs::SignatureSize(255), shrincs::STATELESS_SIGNATURE_SIZE);
+    size_t previous{0};
+    for (int indicator = 0; indicator <= 254; ++indicator) {
+        const size_t depth{static_cast<size_t>(255 - indicator)};
+        const size_t index_bytes{depth <= 8 ? size_t{1} : depth <= 16 ? size_t{2} : depth <= 24 ? size_t{3} : size_t{4}};
+        const size_t expected{1 + 16 + index_bytes + 2 + 32 * 16 + 16 * depth};
+        const size_t actual{shrincs::SignatureSize(static_cast<uint8_t>(indicator))};
+        BOOST_CHECK_MESSAGE(actual == expected, "indicator " << indicator << ": got " << actual << ", expected " << expected);
+        BOOST_CHECK_MESSAGE(actual >= 548 && actual <= 4615, "indicator " << indicator << " out of range: " << actual);
+        // A lower indicator means a deeper leaf, so the signature never gets shorter.
+        if (indicator > 0) BOOST_CHECK_MESSAGE(previous > actual, "indicator " << indicator << " is not smaller than " << indicator - 1);
+        previous = actual;
+    }
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     for (const UniValue& vec : vectors.getValues()) {
         if (!vec["valid"].get_bool()) continue;
