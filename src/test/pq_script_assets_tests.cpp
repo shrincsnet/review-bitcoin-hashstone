@@ -108,6 +108,13 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
             BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, test_flags & ~(deployments & ~required), cache, err), comment + " (only required deployments)");
             BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
                                 comment + " (only required deployments): " + ScriptErrorString(err));
+            // Each rule is a soft fork: with any one of the listed rules off, a spend that only
+            // that rule rejects is accepted (before activation, nodes must not reject it).
+            for (const UniValue& name : test["requires"].getValues()) {
+                const script_verify_flags rule{ParseScriptFlags(name.get_str())};
+                BOOST_CHECK_MESSAGE(Verify(spend, mtx, prevouts, idx, test_flags & ~rule, cache, err),
+                                    comment + " (accepted without " + name.get_str() + "): " + ScriptErrorString(err));
+            }
         }
         for (const script_verify_flags varied : combinations) {
             const script_verify_flags flags{(test_flags & ~VARIED) | varied};

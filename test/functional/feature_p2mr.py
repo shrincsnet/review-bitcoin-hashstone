@@ -97,11 +97,11 @@ class Tree:
 class PathTree:
     """A P2MR output of one leaf under a Merkle path of the given sibling hashes."""
 
-    def __init__(self, name, script, path):
-        k = TaggedHash("TapLeaf", bytes([LEAF_VERSION_TAPSCRIPT]) + ser_string(script))
+    def __init__(self, name, script, path, leaf_version=LEAF_VERSION_TAPSCRIPT):
+        k = TaggedHash("TapLeaf", bytes([leaf_version]) + ser_string(script))
         for e in path:
             k = TaggedHash("TapBranch", min(k, e) + max(k, e))
-        self.leaves = {name: (LEAF_VERSION_TAPSCRIPT, script, b"".join(path))}
+        self.leaves = {name: (leaf_version, script, b"".join(path))}
         self.spk = CScript([OP_2, k])
 
     def control(self, name):
@@ -240,6 +240,20 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, deep, "deep", schnorr(deep, "deep"), None, "a Merkle path of 128 nodes")
         self.attempt(utxos, deep, "deep", schnorr(deep, "deep"), ERR_CONTROL_SIZE, "a Merkle path of 129 nodes",
                      control=deep.control("deep") + bytes(32))
+        # The control block size and bit checks come before the leaf version is looked at,
+        # so they hold under leaf versions 0xc2 and 0xc4 as well.
+        for version in (LEAF_VERSION_TAPSCRIPT_C2, 0xc4):
+            vname = f"deep{version:x}"
+            vscript = CScript([pk, OP_CHECKSIG]) if version == LEAF_VERSION_TAPSCRIPT_C2 else CScript([OP_FALSE])
+            vtree = PathTree(vname, vscript, deep_path, version)
+            vstack = schnorr(vtree, vname) if version == LEAF_VERSION_TAPSCRIPT_C2 else (lambda tx, sp: [])
+            vctl = vtree.control(vname)
+            utxos = self.fund(vtree, 3)
+            self.attempt(utxos, vtree, vname, vstack, None, f"a Merkle path of 128 nodes under leaf version {version:#x}")
+            self.attempt(utxos, vtree, vname, vstack, ERR_CONTROL_SIZE, f"a Merkle path of 129 nodes under leaf version {version:#x}",
+                         control=vctl + bytes(32))
+            self.attempt(utxos, vtree, vname, vstack, ERR_CONTROL_BIT, f"lowest bit of the control byte unset under leaf version {version:#x}",
+                         control=bytes([vctl[0] & 0xfe]) + vctl[1:])
 
         self.log.info("Witness stacks too small for a script path, and an empty control block")
         utxos = self.fund(tree, 4)
