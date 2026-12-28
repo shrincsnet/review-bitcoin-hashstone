@@ -105,8 +105,10 @@ static void AssetTest(const UniValue& test, SignatureCache& signature_cache)
 
     CMutableTransaction mtx = TxFromHex(test["tx"].get_str());
     const std::vector<CTxOut> prevouts = TxOutsFromJSON(test["prevouts"]);
-    BOOST_CHECK(prevouts.size() == mtx.vin.size());
-    size_t idx = test["index"].getInt<int64_t>();
+    BOOST_REQUIRE(prevouts.size() == mtx.vin.size());
+    const int64_t json_idx{test["index"].getInt<int64_t>()};
+    BOOST_REQUIRE(json_idx >= 0 && static_cast<uint64_t>(json_idx) < mtx.vin.size());
+    size_t idx = static_cast<size_t>(json_idx);
     script_verify_flags test_flags{ParseScriptFlags(test["flags"].get_str())};
     bool fin = test.exists("final") && test["final"].get_bool();
 

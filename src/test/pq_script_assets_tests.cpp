@@ -89,7 +89,10 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
             prevouts.push_back(txout);
         }
         BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
-        const size_t idx{static_cast<size_t>(test["index"].getInt<int64_t>())};
+        const int64_t json_idx{test["index"].getInt<int64_t>()};
+        BOOST_REQUIRE_MESSAGE(json_idx >= 0 && static_cast<uint64_t>(json_idx) < mtx.vin.size(),
+                              comment + ": input index out of range");
+        const size_t idx{static_cast<size_t>(json_idx)};
         const script_verify_flags test_flags{ParseScriptFlags(test["flags"].get_str())};
         const bool success{test.exists("success")};
         const UniValue& spend{success ? test["success"] : test["failure"]};
