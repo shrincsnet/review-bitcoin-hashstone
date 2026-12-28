@@ -112,6 +112,31 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
         compressed.push_back(v.pubkey[0] & 0x01);
         compressed.insert(compressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
         BOOST_CHECK(!P521Verify(v.sig, compressed, msg));
+        // Other key sizes: 64 bytes, and 133 bytes (the SEC1 uncompressed length).
+        BOOST_CHECK(!P521Verify(v.sig, std::span{v.pubkey}.first(v.pubkey.size() - 2), msg));
+        std::vector<unsigned char> x_part{v.pubkey};
+        x_part[0] &= 0x01;
+        std::vector<unsigned char> uncompressed{0x04};
+        uncompressed.insert(uncompressed.end(), x_part.begin(), x_part.end());
+        uncompressed.insert(uncompressed.end(), x_part.begin(), x_part.end());
+        BOOST_CHECK_EQUAL(uncompressed.size(), 133U);
+        BOOST_CHECK(!P521Verify(v.sig, uncompressed, msg));
+        // Each reserved bit (0x02..0x40) of the first byte, set alone in the key or in R, is rejected.
+        for (const unsigned char bit : {0x02, 0x04, 0x08, 0x10, 0x20, 0x40}) {
+            auto bad_key{v.pubkey};
+            bad_key[0] |= bit;
+            BOOST_CHECK_MESSAGE(!P521Verify(v.sig, bad_key, msg), v.comment << ", key reserved bit " << int{bit});
+            auto bad_r{v.sig};
+            bad_r[0] |= bit;
+            BOOST_CHECK_MESSAGE(!P521Verify(bad_r, v.pubkey, msg), v.comment << ", R reserved bit " << int{bit});
+        }
+        // s is 521 bits in 66 bytes: any of the seven high bits set in its first byte is rejected,
+        // not masked away.
+        for (const unsigned char bit : {0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80}) {
+            auto bad_s{v.sig};
+            bad_s[66] |= bit;
+            BOOST_CHECK_MESSAGE(!P521Verify(bad_s, v.pubkey, msg), v.comment << ", s high bit " << int{bit});
+        }
     }
     BOOST_CHECK_EQUAL(msg32, 16U);
     BOOST_CHECK_EQUAL(valid, 2U);
