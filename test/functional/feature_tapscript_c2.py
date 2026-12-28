@@ -10,12 +10,15 @@ differences:
   against 48-byte keys, with key_version 0x03 in the BIP342 signature message
   and the context "bitcoin/tapscript". A non-empty signature costs 160
   validation weight, or 750 when its first byte is 255, the indicator of a
-  stateless signature. Keys of 32 bytes are BIP340 keys, and keys of any
-  other size are unknown types, both as in BIP342.
+  stateless signature. Keys of 32 bytes are BIP340 keys, as in BIP342. Keys
+  of 66 bytes are P-521 keys with key_version 0x04, tested in
+  feature_p521_tapscript.py. Keys of any other nonzero size are unknown
+  types, as in BIP342, and an empty key fails.
 - Witness elements and pushes may be up to 6000 bytes instead of 520, and
   every opcode treats them as any other element.
 
-Leaf version 0xc0 stays as it is. Spends go in blocks. Relay policy takes
+Leaf version 0xc0 stays as it is: keys of 48 and 66 bytes remain unknown
+types there. Spends go in blocks. Relay policy takes
 witness items of up to 5778 bytes, the largest SHRINCS signature with its hash
 type, in leaf version 0xc2, and of up to 80 bytes in 0xc0.
 """
