@@ -394,8 +394,16 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32))], None,
                      "32-byte key, BIP340 signature")
         self.attempt("xonly", sig(a, "xonly"), ERR_SCHNORR_SIZE, "32-byte key, SHRINCS signature")
-        self.attempt("single", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "single", key_version=0), bytes(32))], ERR_SIG_SIZE,
-                     "48-byte key, BIP340 signature")
+        def schnorr_not_ff(tx, sp):
+            """A BIP340 signature that does not start with 0xff. One that does is charged 750 on a 48-byte key,
+            more than this spend's budget, and fails on weight before its size is checked."""
+            msg = self.sighash(tx, sp, "single", key_version=0)
+            for i in range(256):
+                s = sign_schnorr(sk, msg, i.to_bytes(32, "little"))
+                if s[0] != 0xff:
+                    return [s]
+            raise AssertionError("no BIP340 signature without a leading 0xff byte")
+        self.attempt("single", schnorr_not_ff, ERR_SIG_SIZE, "48-byte key, BIP340 signature")
 
         self.log.info("Validation weight: 160 or 750 on 48-byte keys, by indicator")
         self.attempt("single", lambda tx, sp: [b"\x01" * 100], ERR_SIG_SIZE, "stateful indicator: charged 160, then verified")
