@@ -121,4 +121,46 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/**
+ * Exact-budget boundaries of the sigops charge in leaves of version 0xc2. The charge is taken
+ * before the signature is checked, so a checker that accepts nothing is enough: a spend that
+ * can pay gets past the budget test (and may then fail for another reason), one a unit short
+ * fails with the validation weight error.
+ */
+BOOST_AUTO_TEST_CASE(c2_sigops_budget_boundaries)
+{
+    const BaseSignatureChecker checker;
+    const auto run = [&](size_t key_size, unsigned char first_sig_byte, int64_t budget, ScriptError& err) {
+        std::vector<unsigned char> sig(64, 0x01);
+        sig[0] = first_sig_byte;
+        const std::vector<unsigned char> key(key_size, 0x02);
+        std::vector<std::vector<unsigned char>> stack;
+        ScriptExecutionData execdata;
+        execdata.m_validation_weight_left = budget;
+        execdata.m_validation_weight_left_init = true;
+        err = SCRIPT_ERR_UNKNOWN_ERROR;
+        return EvalScript(stack, CScript() << sig << key << OP_CHECKSIG, SCRIPT_VERIFY_NONE, checker,
+                          SigVersion::TAPSCRIPT_C2, execdata, &err);
+    };
+
+    ScriptError err;
+
+    // An unknown key size pays 50, whatever the signature starts with: exact budget passes.
+    BOOST_CHECK(run(33, 0xff, VALIDATION_WEIGHT_PER_SIGOP_PASSED, err));
+    BOOST_CHECK(!run(33, 0xff, VALIDATION_WEIGHT_PER_SIGOP_PASSED - 1, err));
+    BOOST_CHECK_EQUAL(ScriptErrorString(err), ScriptErrorString(SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT));
+
+    // A 32-byte key with a 0xff-led signature also pays 50, not 750.
+    run(32, 0xff, VALIDATION_WEIGHT_PER_SIGOP_PASSED, err);
+    BOOST_CHECK_NE(ScriptErrorString(err), ScriptErrorString(SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT));
+    BOOST_CHECK(!run(32, 0xff, VALIDATION_WEIGHT_PER_SIGOP_PASSED - 1, err));
+    BOOST_CHECK_EQUAL(ScriptErrorString(err), ScriptErrorString(SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT));
+
+    // A 48-byte key with a 0xff-led signature pays 750.
+    run(48, 0xff, VALIDATION_WEIGHT_SHRINCS_STATELESS, err);
+    BOOST_CHECK_NE(ScriptErrorString(err), ScriptErrorString(SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT));
+    BOOST_CHECK(!run(48, 0xff, VALIDATION_WEIGHT_SHRINCS_STATELESS - 1, err));
+    BOOST_CHECK_EQUAL(ScriptErrorString(err), ScriptErrorString(SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
