@@ -99,13 +99,43 @@ BOOST_AUTO_TEST_CASE(leaf_index_of_four_bytes)
     BOOST_CHECK_GE(deep, 5);
 }
 
+// A stateless signature has exactly one valid length. One byte short, and one, two or sixteen
+// bytes too long, are all rejected, as is a corrupted signature of the right length.
+BOOST_AUTO_TEST_CASE(stateless_length_boundaries)
+{
+    const UniValue vectors{read_json(json_tests::shrincs_vectors)};
+    int checked{0};
+    for (const UniValue& vec : vectors.getValues()) {
+        const auto sig{ParseHex(vec["sig"].get_str())};
+        if (!vec["valid"].get_bool() || sig.empty() || sig[0] != 255) continue;
+        ++checked;
+        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+        const auto msg{ParseHex(vec["msg"].get_str())};
+        const auto ctx{ParseHex(vec["ctx"].get_str())};
+        BOOST_CHECK_EQUAL(sig.size(), shrincs::STATELESS_SIGNATURE_SIZE);
+        BOOST_CHECK(shrincs::Verify(msg, sig, ctx, pubkey));
+        BOOST_CHECK(!shrincs::Verify(msg, std::span{sig}.first(sig.size() - 1), ctx, pubkey));
+        for (const size_t extra : {size_t{1}, size_t{2}, size_t{16}}) {
+            auto longer{sig};
+            longer.resize(sig.size() + extra);
+            BOOST_CHECK(!shrincs::Verify(msg, longer, ctx, pubkey));
+        }
+        auto corrupted{sig};
+        corrupted.back() ^= 1;
+        BOOST_CHECK(!shrincs::Verify(msg, corrupted, ctx, pubkey));
+    }
+    BOOST_CHECK_GE(checked, 2);
+}
+
 // Sizes from BIP 363, on both sides of each change in the width of the leaf index (8, 16, 24
 // and 32 bits, its maximum) and at the ends.
 BOOST_AUTO_TEST_CASE(signature_size)
 {
     const std::pair<uint8_t, size_t> sizes[]{
         {255, 5777}, {254, 548}, {247, 660}, {246, 677}, {239, 789}, {238, 806}, {231, 918}, {230, 935},
-        {223, 1047}, {222, 1063}, {191, 1559}, {190, 1575}, {1, 4599}, {0, 4615}};
+        {223, 1047}, {222, 1063}, {191, 1559}, {190, 1575}, {1, 4599}, {0, 4615},
+        // Depths 17 to 20 keep a three-byte leaf index; each extra level adds one 16-byte node.
+        {238, 806}, {237, 822}, {236, 838}, {235, 854}, {234, 870}};
     for (const auto& [indicator, size] : sizes) BOOST_CHECK_EQUAL(shrincs::SignatureSize(indicator), size);
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     for (const UniValue& vec : vectors.getValues()) {
