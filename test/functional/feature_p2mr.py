@@ -54,6 +54,7 @@ from test_framework.script import (
     taproot_tree_helper,
 )
 from test_framework.script_assets import AssetDump, FLAGS_ALL, flags_without
+from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 from test_framework.wallet import MiniWallet
@@ -188,6 +189,23 @@ class P2MRTest(BitcoinTestFramework):
                       ("future", CScript([OP_FALSE]), 0xc4)]])
         utxos = self.fund(tree, 11)
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), None, "secp256k1 key, valid signature")
+
+        self.log.info("RPC: the spent P2MR prevout is decoded with its type and bech32m address")
+        node = self.nodes[0]
+        spent_block = node.getblock(node.getbestblockhash(), 3)
+        prevout_spk = spent_block["tx"][1]["vin"][0]["prevout"]["scriptPubKey"]
+        assert_equal(prevout_spk["type"], "witness_v2_p2mr")
+        assert_equal(prevout_spk["hex"], tree.spk.hex())
+        assert_equal(prevout_spk["address"], encode_segwit_address("bcrt", 2, bytes(tree.spk)[2:]))
+
+        self.log.info("RPC: createrawtransaction to a fixed v2 bech32m address creates OP_2 + the 32-byte program")
+        program = bytes(range(1, 33))
+        p2mr_address = encode_segwit_address("bcrt", 2, program)
+        raw = node.createrawtransaction([{"txid": "00" * 32, "vout": 0}], {p2mr_address: 1})
+        out_spk = node.decoderawtransaction(raw)["vout"][0]["scriptPubKey"]
+        assert_equal(out_spk["hex"], "5220" + program.hex())
+        assert_equal(out_spk["type"], "witness_v2_p2mr")
+        assert_equal(out_spk["address"], p2mr_address)
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 64], ERR_SIG, "secp256k1 key, invalid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b""], ERR_EVAL_FALSE, "secp256k1 key, empty signature leaves false")
         self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted")

@@ -5,6 +5,9 @@
 #include <addresstype.h>
 #include <key.h>
 #include <key_io.h>
+#include <policy/feerate.h>
+#include <policy/policy.h>
+#include <primitives/transaction.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
@@ -316,6 +319,39 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
     WitnessUnknown unk_v2{2, ToByteVector(xpk)};
     BOOST_CHECK_EQUAL(std::get<WitnessUnknown>(address), unk_v2);
     BOOST_CHECK(EncodeDestination(address).starts_with("bc1z"));
+}
+
+BOOST_AUTO_TEST_CASE(script_standard_IsStandardTx_p2mr_outputs)
+{
+    const CFeeRate dust_fee{3000};
+    const auto check = [&](const CScript& spk, bool expected_standard, const std::string& expected_reason) {
+        CMutableTransaction mtx;
+        mtx.version = 2;
+        mtx.vin.emplace_back(COutPoint{Txid::FromUint256(uint256::ONE), 0});
+        mtx.vout.emplace_back(100000, spk);
+        std::string reason;
+        const bool standard = IsStandardTx(CTransaction{mtx}, std::nullopt, /*permit_bare_multisig=*/false, dust_fee, reason);
+        BOOST_CHECK_EQUAL(standard, expected_standard);
+        BOOST_CHECK_EQUAL(reason, expected_reason);
+    };
+
+    // Witness v2 with a 32-byte program (P2MR) is standard.
+    check(CScript() << OP_2 << std::vector<unsigned char>(32, 0xab), true, "");
+    // Witness v2 with a 33-byte program is standard as an unknown witness program.
+    check(CScript() << OP_2 << std::vector<unsigned char>(33, 0xab), true, "");
+    // Witness v2 with a program outside the 2..40 byte range is not a witness program: rejected.
+    check(CScript() << OP_2 << std::vector<unsigned char>(1, 0xab), false, "scriptpubkey");
+}
+
+BOOST_AUTO_TEST_CASE(script_standard_p2mr_address_roundtrip)
+{
+    const std::vector<unsigned char> program(32, 0xab);
+    const CTxDestination dest{WitnessUnknown{2, program}};
+    const std::string address = EncodeDestination(dest);
+    BOOST_CHECK(address.starts_with("bc1z"));
+    const CTxDestination decoded = DecodeDestination(address);
+    BOOST_CHECK(decoded == dest);
+    BOOST_CHECK_EQUAL(GetScriptForDestination(decoded), CScript() << OP_2 << program);
 }
 
 BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
