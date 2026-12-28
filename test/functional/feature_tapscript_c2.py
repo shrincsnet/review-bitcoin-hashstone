@@ -96,6 +96,7 @@ CTX = b"bitcoin/tapscript"
 KEY_VERSION = 0x03
 LARGE = 600  # a witness element larger than MAX_SCRIPT_ELEMENT_SIZE (520)
 MAX_ELEMENT = 6000  # MAX_TAPSCRIPT_C2_ELEMENT_SIZE
+WEIGHT_PRIOR = 26  # BIP340 checks run before the unknown-key check in the weight boundary leaves
 
 ERR_SIG_SIZE = "Invalid SHRINCS signature size"
 ERR_HASHTYPE = "Invalid SHRINCS signature hash type"
@@ -312,6 +313,13 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("c0_push", CScript([big, OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT),
             ("c0_success", CScript([a.pk, CScriptOp(0xd2)]), LEAF_VERSION_TAPSCRIPT),
             ("c4", CScript([OP_0]), 0xc4),
+            # Key lengths next to the 32, 48 and 66 byte thresholds: unknown types.
+            ("key31", CScript([b"\x05" * 31, OP_CHECKSIG])),
+            ("key47", CScript([b"\x05" * 47, OP_CHECKSIG])),
+            ("key65", CScript([b"\x05" * 65, OP_CHECKSIG])),
+            # Drop one padding item, run WEIGHT_PRIOR valid BIP340 checks of the one signature, then check an unknown key.
+            ("c0_weight48", CScript([OP_DROP] + [OP_DUP, xpk, OP_CHECKSIGVERIFY] * WEIGHT_PRIOR + [b"\x05" * 48, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT),
+            ("c0_weight66", CScript([OP_DROP] + [OP_DUP, xpk, OP_CHECKSIGVERIFY] * WEIGHT_PRIOR + [b"\x05" * 66, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT),
             # OP_CODESEPARATOR, too few stack items, and the number of OP_CHECKSIGADD.
             ("codesep", CScript([OP_CODESEPARATOR, a.pk, OP_CHECKSIG])),
             ("under", CScript([OP_CHECKSIG])),
@@ -324,7 +332,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(150)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -389,6 +397,8 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("unknownadd", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, OP_CHECKSIGADD: adds 1")
         self.attempt("empty_key", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, empty signature: fails")
         self.attempt("empty_key", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "empty key, signature: fails")
+        for leaf, size in (("key31", 31), ("key47", 47), ("key65", 65)):
+            self.attempt(leaf, lambda tx, sp: [b"\x01"], None, f"{size}-byte key, an unknown type: any signature passes")
 
         self.log.info("The key alone selects the scheme")
         self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32))], None,
@@ -476,6 +486,21 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("c0_success", lambda tx, sp: [b"\x01"], None, "0xd2 is OP_SUCCESS210 in leaf version 0xc0",
                      relay_error=ERR_OP_SUCCESS)
         self.attempt("c4", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted", relay_error=ERR_LEAF_VERSION)
+
+        self.log.info("Relay: validation weight is charged before an unknown key type is discouraged")
+
+        def weight_left(leaf, left):
+            """A spend of leaf with exactly left weight remaining at its final, unknown-key check."""
+            for pad in range(81):
+                if self.budget(leaf, [bytes(64), bytes(pad)]) - 50 * WEIGHT_PRIOR == left:
+                    return lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, leaf, key_version=0), bytes(32)), bytes(pad)]
+            raise AssertionError(f"{leaf}: no padding leaves {left} weight")
+
+        for leaf, size in (("c0_weight48", 48), ("c0_weight66", 66)):
+            self.relay(leaf, weight_left(leaf, 50), False, f"{size}-byte key in leaf version 0xc0, 50 weight left: discouraged",
+                       reason=ERR_UPGRADABLE)
+            self.relay(leaf, weight_left(leaf, 49), False, f"{size}-byte key in leaf version 0xc0, 49 weight left: weight error",
+                       reason=ERR_WEIGHT)
 
         self.log.info("Deployment inactive: leaf version 0xc2 succeeds unexecuted")
         self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
