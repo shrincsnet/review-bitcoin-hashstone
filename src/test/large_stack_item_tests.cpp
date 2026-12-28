@@ -159,6 +159,20 @@ BOOST_AUTO_TEST_CASE(truth_values)
     }
 }
 
+BOOST_AUTO_TEST_CASE(pick_and_roll_indices)
+{
+    // Two items, one of them the largest allowed, so that a stack of 2 is what an index is checked against.
+    const std::vector<valtype> stack{valtype(MAX_TAPSCRIPT_C2_ELEMENT_SIZE, 1), valtype(MAX_SCRIPT_ELEMENT_SIZE + 80, 2)};
+    for (const opcodetype op : {OP_PICK, OP_ROLL}) {
+        // A negative index.
+        BOOST_CHECK_EQUAL(Compare(stack, CScript() << int64_t{-1} << op), SCRIPT_ERR_INVALID_STACK_OPERATION);
+        // An index equal to the number of items left once the index is taken off.
+        BOOST_CHECK_EQUAL(Compare(stack, CScript() << int64_t(stack.size()) << op), SCRIPT_ERR_INVALID_STACK_OPERATION);
+        // An index of five bytes is not a script number.
+        BOOST_CHECK_EQUAL(Compare(stack, CScript() << valtype(5, 1) << op), SCRIPT_ERR_SCRIPTNUM);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(random_scripts)
 {
     // Opcodes with enough items on the stack to succeed, mostly.
