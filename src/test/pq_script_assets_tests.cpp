@@ -15,6 +15,7 @@
 #include <boost/test/unit_test.hpp>
 #include <univalue.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,14 +47,22 @@ std::vector<script_verify_flags> VariedCombinations()
     return ret;
 }
 
+/** Decode hex, failing the test on malformed input instead of silently yielding empty bytes. */
+std::vector<unsigned char> HexBytes(const std::string& hex)
+{
+    const auto bytes{TryParseHex<unsigned char>(hex)};
+    BOOST_REQUIRE_MESSAGE(bytes.has_value(), "malformed hex in script asset vector");
+    return *bytes;
+}
+
 bool Verify(const UniValue& spend, CMutableTransaction mtx, const std::vector<CTxOut>& prevouts, size_t idx,
             script_verify_flags flags, SignatureCache& cache, ScriptError& err)
 {
     mtx.vin[idx].scriptSig = CScript{};
-    const auto script_sig{ParseHex(spend["scriptSig"].get_str())};
+    const auto script_sig{HexBytes(spend["scriptSig"].get_str())};
     mtx.vin[idx].scriptSig = CScript(script_sig.begin(), script_sig.end());
     std::vector<std::vector<unsigned char>> stack;
-    for (const UniValue& item : spend["witness"].getValues()) stack.push_back(ParseHex(item.get_str()));
+    for (const UniValue& item : spend["witness"].getValues()) stack.push_back(HexBytes(item.get_str()));
     mtx.vin[idx].scriptWitness = CScriptWitness{stack};
     const CTransaction tx{mtx};
     PrecomputedTransactionData txdata;
@@ -81,11 +90,11 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     for (const UniValue& test : tests.getValues()) {
         const std::string comment{test["comment"].get_str()};
         CMutableTransaction mtx;
-        SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
+        SpanReader{HexBytes(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
         std::vector<CTxOut> prevouts;
         for (const UniValue& p : test["prevouts"].getValues()) {
             CTxOut txout;
-            SpanReader{ParseHex(p.get_str())} >> txout;
+            SpanReader{HexBytes(p.get_str())} >> txout;
             prevouts.push_back(txout);
         }
         BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
