@@ -1678,7 +1678,8 @@ bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, cons
     if (IsTapscript(sigversion)) {
         assert(execdata.m_tapleaf_hash_init);
         ss << execdata.m_tapleaf_hash;
-        ss << key_version;
+        assert(sigversion != SigVersion::TAPSCRIPT || key_version == 0);
+    ss << key_version;
         assert(execdata.m_codeseparator_pos_init);
         ss << execdata.m_codeseparator_pos;
     }
@@ -1736,7 +1737,7 @@ uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn
     HashWriter ss{};
 
     // Try to compute using cached SHA256 midstate.
-    if (sighash_cache && sighash_cache->Load(nHashType, scriptCode, ss)) {
+    if (sighash_cache && sigversion != SigVersion::TAPSCRIPT_C2 && sighash_cache->Load(nHashType, scriptCode, ss)) {
         // Add sighash type and hash.
         ss << nHashType;
         return ss.GetHash();
@@ -1790,7 +1791,7 @@ uint256 SignatureHash(const CScript& scriptCode, const T& txTo, unsigned int nIn
 
     // If a cache object was provided, store the midstate there.
     if (sighash_cache != nullptr) {
-        sighash_cache->Store(nHashType, scriptCode, ss);
+        if (sigversion != SigVersion::TAPSCRIPT_C2) sighash_cache->Store(nHashType, scriptCode, ss);
     }
 
     // Add sighash type and hash.

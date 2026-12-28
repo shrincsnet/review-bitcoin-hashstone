@@ -297,4 +297,27 @@ BOOST_AUTO_TEST_CASE(sighash_caching)
     }
 }
 
+BOOST_AUTO_TEST_CASE(sighash_cache_not_shared_with_c2)
+{
+    CScript scriptcode;
+    RandomScript(scriptcode);
+    CMutableTransaction tx;
+    RandomTransaction(tx, /*fSingle=*/false);
+    const auto in_index{static_cast<uint32_t>(m_rng.randrange(tx.vin.size()))};
+    const auto amount{m_rng.rand<CAmount>()};
+
+    SigHashCache cache;
+    // Warm the cache with a segwit v0 hash.
+    const auto v0_cached{SignatureHash(scriptcode, tx, in_index, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, nullptr, &cache)};
+    BOOST_CHECK_EQUAL(v0_cached, SignatureHash(scriptcode, tx, in_index, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, nullptr, nullptr));
+
+    // A 0xc2 call with the same script code and hash type must not pick up that midstate.
+    const auto c2_cached{SignatureHash(scriptcode, tx, in_index, SIGHASH_ALL, amount, SigVersion::TAPSCRIPT_C2, nullptr, &cache)};
+    const auto c2_uncached{SignatureHash(scriptcode, tx, in_index, SIGHASH_ALL, amount, SigVersion::TAPSCRIPT_C2, nullptr, nullptr)};
+    BOOST_CHECK_EQUAL(c2_cached, c2_uncached);
+
+    // The cache entry from the segwit v0 call is still intact.
+    BOOST_CHECK_EQUAL(v0_cached, SignatureHash(scriptcode, tx, in_index, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, nullptr, &cache));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
