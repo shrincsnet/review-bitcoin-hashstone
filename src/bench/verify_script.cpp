@@ -5,6 +5,7 @@
 #include <addresstype.h>
 #include <bench/bench.h>
 #include <coins.h>
+#include <consensus/consensus.h>
 #include <key.h>
 #include <policy/policy.h>
 #include <primitives/transaction.h>
@@ -157,8 +158,44 @@ static void VerifyScriptLargeItem(benchmark::Bench& bench)
     });
 }
 
+/**
+ * Compare two separately stored, equal largest items over and over in a leaf of version 0xc2.
+ * Each comparison costs two script bytes (OP_2DUP OP_EQUALVERIFY), so the repetition count is
+ * bounded only by the block weight limit. Reported time is per byte compared.
+ */
+static void VerifyScriptEqualVerifyLargeItems(benchmark::Bench& bench)
+{
+    constexpr size_t item_size{MAX_TAPSCRIPT_C2_ELEMENT_SIZE};
+    // Leave room for the two items, their length prefixes, the control block and the final OP_EQUAL.
+    constexpr size_t repeats{(MAX_BLOCK_WEIGHT - 2 * (item_size + 3) - 200) / 2};
+
+    CScript script;
+    script.reserve(2 * repeats + 1);
+    for (size_t i = 0; i < repeats; ++i) {
+        script << OP_2DUP << OP_EQUALVERIFY;
+    }
+    script << OP_EQUAL;
+
+    const std::vector<unsigned char> control{TAPROOT_LEAF_TAPSCRIPT_C2 | 1};
+    const uint256 root{ComputeP2MRMerkleRoot(control, ComputeTapleafHash(TAPROOT_LEAF_TAPSCRIPT_C2, script))};
+    const CScript script_pubkey{CScript() << OP_2 << ToByteVector(root)};
+    // Two distinct allocations holding equal contents.
+    const std::vector<unsigned char> first(item_size, 0x5a);
+    const std::vector<unsigned char> second(first.begin(), first.end());
+    const CScriptWitness witness{std::vector<std::vector<unsigned char>>{
+        first, second, {script.begin(), script.end()}, control}};
+    bench.unit("byte").batch(repeats * item_size).run([&] {
+        ScriptError err;
+        const bool success{VerifyScript(CScript(), script_pubkey, &witness,
+                                        SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2,
+                                        BaseSignatureChecker(), &err)};
+        assert(success && err == SCRIPT_ERR_OK);
+    });
+}
+
 BENCHMARK(VerifyScriptP2WPKH);
 BENCHMARK(VerifyScriptP2TR_KeyPath);
 BENCHMARK(VerifyScriptP2TR_ScriptPath);
 BENCHMARK(VerifyNestedIfScript);
 BENCHMARK(VerifyScriptLargeItem);
+BENCHMARK(VerifyScriptEqualVerifyLargeItems);
