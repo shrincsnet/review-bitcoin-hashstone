@@ -143,6 +143,17 @@ class KeyCase:
         assert_equal(self.budget("short"), EXACT * self.weight - 1)
         assert_equal(self.budget("annexed"), EXACT * self.weight - (len(ANNEX) + 1))
         assert_equal(self.budget("exact_empty", [b""]), EXACT * self.weight)
+        # The padding above does not depend on the internal key or its parity, so now fix the
+        # parity of the output key: an even output for the main run, an odd one (control byte
+        # 0xc3) for test_odd_parity.
+        self.tap = self.tap_of_parity(0)
+        self.tap_odd = self.tap_of_parity(1)
+
+    def tap_of_parity(self, negflag):
+        while True:
+            tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], self.leaves)
+            if tap.negflag == negflag:
+                return tap
 
     def padded(self, n):
         return CScript([b"\x01" * max(n, 1), OP_DROP, self.pks[0]] + [OP_2DUP, OP_CHECKSIGVERIFY] * (EXACT - 1) + [OP_CHECKSIG])
@@ -314,6 +325,39 @@ class P521TapscriptTest(BitcoinTestFramework):
         attempt("single", lambda tx, sp: [self.sign(case, tx, sp, "single", 0, annex=annex)], ERR_SIG,
                 "signed over an annex the witness does not carry")
         self.test_relay(case, next(utxos), next(utxos))
+        self.test_odd_parity(case)
+
+    def test_odd_parity(self, case):
+        """The same leaves under an output key of odd parity: the control byte is 0xc3."""
+        even = case.tap
+        case.tap = case.tap_odd
+        try:
+            assert_equal(case.tap.negflag, 1)
+            self.log.info(f"{case.name}: odd output key parity (control byte 0xc3)")
+            utxos = iter(self.fund(case, 4))
+
+            def spend_with(make_sig, err, msg, relay_only=False):
+                tx, spent = self.spend(case, next(utxos))
+                self.set_witness(case, tx, "single", [make_sig(tx, spent)])
+                assert_equal(tx.wit.vtxinwit[0].scriptWitness.stack[-1][0], LEAF_VERSION_TAPSCRIPT_C2 + 1)
+                if relay_only:
+                    res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
+                    assert res["allowed"], res
+                    self.log.info(f"  relay: {case.name} {msg}")
+                    return
+                self.dump.add(tx, spent, 0, FLAGS_ALL, f"p521/tapscript: odd parity: {msg}", err, ["TAPSCRIPT_C2"])
+                self.block_submit([tx], err, f"{case.name}: odd parity: {msg}")
+
+            def flipped(tx, sp):
+                sig = bytearray(self.sign(case, tx, sp, "single", 0))
+                sig[-1] ^= 1
+                return bytes(sig)
+
+            spend_with(lambda tx, sp: self.sign(case, tx, sp, "single", 0), None, "valid signature")
+            spend_with(flipped, ERR_SIG, "altered s")
+            spend_with(lambda tx, sp: self.sign(case, tx, sp, "single", 0), None, "valid signature is standard", relay_only=True)
+        finally:
+            case.tap = even
 
     def test_relay(self, case, u_empty, u_sig):
         """Active, relay takes 66-byte keys as keys, and a P-521 signature is
