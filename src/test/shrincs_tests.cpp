@@ -115,6 +115,40 @@ BOOST_AUTO_TEST_CASE(signature_size)
     }
 }
 
+// The size of a stateful signature follows from its leaf depth alone: the indicator byte is 255 minus the
+// depth, the leaf index takes ceil(min(depth, 32) / 8) bytes, and every level of the path adds one 16-byte
+// node. Check every depth, which pins the width of the leaf index on both sides of each 8-bit step.
+BOOST_AUTO_TEST_CASE(signature_size_every_depth)
+{
+    for (unsigned depth = 1; depth <= 255; ++depth) {
+        const size_t index_bytes{(std::min(depth, 32U) + 7) / 8};
+        const size_t expected{1 + 16 + index_bytes + 514 + 16 * size_t{depth}};
+        BOOST_CHECK_EQUAL(shrincs::SignatureSize(static_cast<uint8_t>(255 - depth)), expected);
+    }
+}
+
+// A signature of the right size whose leaf index is 2^depth, one past the largest leaf, is rejected at
+// every depth where the index has unused high bits. This is a smoke test: the signature is otherwise
+// meaningless, so it does not isolate the range check. Isolating it needs a signature whose root matches
+// the out-of-range climb and whose counter satisfies the digit sum, made with the reference generator.
+BOOST_AUTO_TEST_CASE(leaf_index_out_of_range)
+{
+    const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
+    const std::vector<unsigned char> msg(32, 0x01);
+    for (unsigned depth = 1; depth < 32; ++depth) {
+        if (depth % 8 == 0) continue; // The index fills its bytes, so no value is out of range.
+        const size_t index_bytes{(depth + 7) / 8};
+        std::vector<unsigned char> sig(shrincs::SignatureSize(static_cast<uint8_t>(255 - depth)), 0x5a);
+        sig[0] = static_cast<unsigned char>(255 - depth);
+        for (const uint64_t leaf : {uint64_t{1} << depth, (uint64_t{1} << depth) | 1}) {
+            for (size_t i = 0; i < index_bytes; ++i) {
+                sig[17 + i] = static_cast<unsigned char>(leaf >> (8 * (index_bytes - 1 - i)));
+            }
+            BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, {}, pubkey), "depth " << depth);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(malformed_input)
 {
     const std::vector<unsigned char> pubkey(shrincs::PUBKEY_SIZE, 0x42);
