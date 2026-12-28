@@ -29,9 +29,10 @@ class AssetDump:
         self.entries = []
 
     def add(self, tx, prevouts, index, flags, comment, error, requires):
-        """tx: the spending transaction, with the witness of input index set. Only that input's
-        scriptSig and witness are recorded: tx is serialized without witnesses, so any other input
-        has none, and a consumer checks input index alone, as pq_script_assets_tests does.
+        """tx: the spending transaction, with the witness of input index set. The spend records only
+        that input's scriptSig and witness, but tx is serialized without witnesses, so it keeps
+        every input's scriptSig and drops only the witnesses. A consumer checks input index alone,
+        as pq_script_assets_tests does.
         error None: the spend is valid; else the expected ScriptErrorString.
         requires: the flags of the deployments whose rules the spend exercises, so that an
         implementation of some of them can check the entries that use only those."""
