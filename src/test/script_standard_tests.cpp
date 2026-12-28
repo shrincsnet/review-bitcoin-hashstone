@@ -5,6 +5,7 @@
 #include <addresstype.h>
 #include <key.h>
 #include <key_io.h>
+#include <script/descriptor.h>
 #include <script/script.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
@@ -316,6 +317,50 @@ BOOST_AUTO_TEST_CASE(script_standard_ExtractDestination)
     WitnessUnknown unk_v2{2, ToByteVector(xpk)};
     BOOST_CHECK_EQUAL(std::get<WitnessUnknown>(address), unk_v2);
     BOOST_CHECK(EncodeDestination(address).starts_with("bc1z"));
+}
+
+BOOST_AUTO_TEST_CASE(script_standard_p2mr_addr_descriptor_roundtrip)
+{
+    // A 32-byte witness v2 program (P2MR) and a 31-byte v2 control. The bytes are all
+    // distinct, so reversing or otherwise permuting them changes the expected script.
+    for (const int size : {32, 31}) {
+        std::vector<unsigned char> program(size);
+        for (int i = 0; i < size; ++i) program[i] = static_cast<unsigned char>(i + 1);
+
+        const std::string address = EncodeDestination(WitnessUnknown{2, program});
+        BOOST_CHECK(address.starts_with("bc1"));
+        if (size == 32) BOOST_CHECK(address.starts_with("bc1z"));
+
+        const std::string desc_str = "addr(" + address + ")";
+        FlatSigningProvider keys;
+        std::string error;
+        auto descs = Parse(desc_str, keys, error, /*require_checksum=*/false);
+        BOOST_REQUIRE_MESSAGE(descs.size() == 1U, error);
+
+        // The single expanded script is OP_2 <program>, byte for byte.
+        std::vector<CScript> scripts;
+        FlatSigningProvider out;
+        BOOST_REQUIRE(descs[0]->Expand(0, DUMMY_SIGNING_PROVIDER, scripts, out));
+        BOOST_REQUIRE_EQUAL(scripts.size(), 1U);
+        const CScript expected = CScript() << OP_2 << program;
+        BOOST_CHECK_EQUAL(expected.size(), size_t(size) + 2);
+        BOOST_CHECK_EQUAL(scripts[0], expected);
+
+        // The printed descriptor is the full text, including the checksum.
+        BOOST_CHECK_EQUAL(descs[0]->ToString(), desc_str + "#" + GetDescriptorChecksum(desc_str));
+
+        // Parsing the printed text again yields the same script.
+        auto reparsed = Parse(descs[0]->ToString(), keys, error, /*require_checksum=*/true);
+        BOOST_REQUIRE_MESSAGE(reparsed.size() == 1U, error);
+        std::vector<CScript> scripts2;
+        BOOST_REQUIRE(reparsed[0]->Expand(0, DUMMY_SIGNING_PROVIDER, scripts2, out));
+        BOOST_REQUIRE_EQUAL(scripts2.size(), 1U);
+        BOOST_CHECK_EQUAL(scripts2[0], expected);
+
+        // A reversed program must give a different script.
+        std::vector<unsigned char> reversed(program.rbegin(), program.rend());
+        BOOST_CHECK(scripts[0] != CScript() << OP_2 << reversed);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(script_standard_GetScriptFor_)
