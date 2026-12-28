@@ -22,6 +22,7 @@ from test_framework.address import (
     script_to_p2wsh,
 )
 from test_framework.descriptors import descsum_create
+from test_framework.segwit_addr import encode_segwit_address
 from test_framework.key import ECPubKey
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.messages import COIN, CTransaction, CTxOut, ser_string
@@ -558,6 +559,30 @@ class WalletMigrationTest(BitcoinTestFramework):
         labels = watchonly.listlabels()
         assert "external" in labels
         assert "imported" in labels
+
+        self.log.info("Test migration of a wallet watching a P2MR script imported as raw hex")
+        # P2MR scriptPubKey: OP_2 (0x52) followed by a 32-byte push (0x20 <program>)
+        p2mr_program = os.urandom(32)
+        p2mr_spk_hex = (bytes([0x52, 0x20]) + p2mr_program).hex()
+        p2mr_addr = encode_segwit_address("bcrt", 2, p2mr_program)
+
+        p2mr0 = self.create_legacy_wallet("p2mr0")
+        p2mr0.importaddress(p2mr_spk_hex)
+        assert_equal(p2mr0.getaddressinfo(p2mr_addr)["iswatchonly"], True)
+
+        default.sendtoaddress(p2mr_addr, 3)
+        self.generate(self.master_node, 1)
+        assert_equal(p2mr0.getbalances()["watchonly"]["trusted"], 3)
+
+        _, p2mr0 = self.migrate_and_get_rpc("p2mr0")
+        # The script was only watched, so it must have moved to the watch-only wallet
+        assert_equal(p2mr0.getbalance(), 0)
+        assert_equal("p2mr0_watchonly" in self.master_node.listwallets(), True)
+        p2mr0_watchonly = self.master_node.get_wallet_rpc("p2mr0_watchonly")
+        assert_equal(p2mr0_watchonly.getwalletinfo()["private_keys_enabled"], False)
+        watch_descs = [d["desc"] for d in p2mr0_watchonly.listdescriptors()["descriptors"]]
+        assert descsum_create(f"addr({p2mr_addr})") in watch_descs
+        assert_equal(p2mr0_watchonly.getbalance(), 3)
 
     def test_no_privkeys(self):
         default = self.master_node.get_wallet_rpc(self.default_wallet_name)
