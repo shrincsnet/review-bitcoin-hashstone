@@ -130,6 +130,8 @@ class KeyCase:
                 ("annexed", self.padded(pad_annex)),
                 ("exact_empty", CScript(list(self.padded(pad_empty)) + [OP_VERIFY, pk, OP_CHECKSIG, OP_NOT])),
                 ("verify", CScript([pk, OP_CHECKSIGVERIFY, OP_TRUE])),
+                ("key67", CScript([b"\x02" + bytes(66), OP_CHECKSIG])),
+                ("key133", CScript([b"\x04" + bytes(132), OP_CHECKSIG])),
                 ("c0_single", CScript([pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT),
             ]
             # Leaves are of version 0xc2 unless they name another.
@@ -215,7 +217,7 @@ class P521TapscriptTest(BitcoinTestFramework):
 
     def test_keys(self, case):
         self.log.info(f"{case.name}: {case.L}-byte keys, key_version {case.key_version:#04x}")
-        utxos = iter(self.fund(case, 50))
+        utxos = iter(self.fund(case, 60))
         L = case.L
 
         def attempt(leaf, make_stack, err, msg, annex=None, requires=("TAPSCRIPT_C2",)):
@@ -267,6 +269,10 @@ class P521TapscriptTest(BitcoinTestFramework):
         attempt("single", lambda tx, sp: [sign_schnorr(generate_privkey(), bytes(32), bytes(32))], ERR_SIZE,
                 "66-byte key, BIP340 signature")
         attempt("c0_single", lambda tx, sp: [b"\x01"], None, "66-byte key in leaf version 0xc0: an unknown type", requires=[])
+        # SEC1 lengths are not P-521 keys here: 67 and 133 bytes are unknown key types.
+        for leaf, size in (("key67", 67), ("key133", 133)):
+            attempt(leaf, lambda tx, sp: [b""], ERR_EVAL_FALSE, f"{size}-byte key, empty signature: false")
+            attempt(leaf, lambda tx, sp: [b"\x01" * (2 * L)], None, f"{size}-byte key, non-empty signature: unknown type passes")
         attempt("empty_ok", lambda tx, sp: [b""], None, "empty signature: false, no weight")
         attempt("empty_ok", lambda tx, sp: [b"\x01" * (2 * L)], ERR_SIG, "invalid non-empty signature fails the script")
         attempt("verify", lambda tx, sp: [self.sign(case, tx, sp, "verify", 0)], None,
@@ -333,6 +339,10 @@ class P521TapscriptTest(BitcoinTestFramework):
             res = relay(u_sig, "single", lambda tx, sp: [self.sign(case, tx, sp, "single", 0, ht)])
             assert res["allowed"], res
             self.log.info(f"  relay: {case.name} {size}-byte signature is standard")
+        for leaf in ("key67", "key133"):
+            res = relay(u_sig, leaf, lambda tx, sp: [b"\x01" * (2 * case.L)])
+            assert not res["allowed"] and "Public key version reserved for soft-fork upgrades" in res["reject-reason"], res
+            self.log.info(f"  relay: {case.name} {leaf} is not standard")
 
     def test_inactive(self, case):
         """Before activation leaf version 0xc2 is unknown: it succeeds unexecuted."""
