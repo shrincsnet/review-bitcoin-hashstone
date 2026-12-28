@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <crypto/sha256.h>
 #include <crypto/shrincs.h>
 
 #include <primitives/transaction.h>
@@ -17,7 +18,9 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <set>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -129,6 +132,67 @@ BOOST_AUTO_TEST_CASE(malformed_input)
     }
     // A context that is too long is rejected.
     BOOST_CHECK(!shrincs::Verify(msg, std::vector<unsigned char>(548), std::vector<unsigned char>(256), pubkey));
+}
+
+// Every hash in the verifier goes through CSHA256, which uses whichever transform the host picked at
+// start-up. Force each transform the host can run in turn, check the reference rows under each, and
+// check that all of them give the same verdicts.
+BOOST_AUTO_TEST_CASE(sha256_implementations)
+{
+    // Put back the auto-detected implementation even if a check below throws.
+    struct RestoreAutoDetected {
+        ~RestoreAutoDetected() { SHA256AutoDetect(); }
+    } const restore;
+
+    const UniValue vectors{read_json(json_tests::shrincs_vectors)};
+    const sha256_implementation::UseImplementation selections[]{
+        sha256_implementation::STANDARD,
+        sha256_implementation::USE_SSE4,
+        sha256_implementation::USE_SHANI,
+    };
+
+    std::set<std::string> tested;
+    std::vector<bool> first_verdicts;
+    const auto run{[&](const std::string& implementation) {
+        std::vector<bool> verdicts;
+        for (const UniValue& vec : vectors.getValues()) {
+            const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+            const auto msg{ParseHex(vec["msg"].get_str())};
+            const auto ctx{ParseHex(vec["ctx"].get_str())};
+            auto sig{ParseHex(vec["sig"].get_str())};
+            const bool expected{vec["valid"].get_bool()};
+            const bool ok{shrincs::Verify(msg, sig, ctx, pubkey)};
+            BOOST_CHECK_MESSAGE(ok == expected, implementation << ": " << vec["comment"].get_str());
+            verdicts.push_back(ok);
+            // Changing the last byte of a signature must make it fail under every implementation.
+            if (!expected || sig.empty()) continue;
+            sig.back() ^= 1;
+            const bool bad{shrincs::Verify(msg, sig, ctx, pubkey)};
+            BOOST_CHECK_MESSAGE(!bad, implementation << ": altered " << vec["comment"].get_str());
+            verdicts.push_back(bad);
+        }
+        if (first_verdicts.empty()) {
+            first_verdicts = verdicts;
+        } else {
+            BOOST_CHECK_MESSAGE(verdicts == first_verdicts, implementation << " disagrees with the first implementation tested");
+        }
+    }};
+
+    for (const auto selection : selections) {
+        // A selection the host cannot run falls back to what it can, so skip names already tested.
+        const std::string implementation{SHA256AutoDetect(selection)};
+        if (!tested.insert(implementation).second) continue;
+        BOOST_TEST_MESSAGE("Running SHRINCS vectors with SHA256 implementation: " << implementation);
+        run(implementation);
+    }
+    BOOST_CHECK_GE(tested.size(), 1U);
+
+    // And the implementation the host selects by itself.
+    const std::string detected{SHA256AutoDetect()};
+    if (tested.insert(detected).second) {
+        BOOST_TEST_MESSAGE("Running SHRINCS vectors with SHA256 implementation: " << detected);
+        run(detected);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(shrincs_signature_cache)
