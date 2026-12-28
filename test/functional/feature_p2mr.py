@@ -77,6 +77,7 @@ ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
 # The deployments, besides P2MR, whose rules a leaf's spends use.
 REQUIRES = {
     "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
+    "c2_true": {"TAPSCRIPT_C2"}, "c2_empty": {"TAPSCRIPT_C2"},
     "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
 }
 
@@ -297,15 +298,15 @@ class P2MRTest(BitcoinTestFramework):
         pk = compute_xonly_pubkey(sk)[0]
         sh_sk, sh_pk = shrincs.shrincs_keygen(hashlib.sha384(b"p2mr").digest(), bytes([0, 4]))
 
-        def shrincs_sig(tree, name, counter):
-            return lambda tx, sp: [shrincs.shrincs_sign(self.sighash(tx, sp, tree, name, key_version=0x03), b"bitcoin/tapscript",
+        def shrincs_sig(tree, name, counter, annex=None):
+            return lambda tx, sp: [shrincs.shrincs_sign(self.sighash(tx, sp, tree, name, key_version=0x03, annex=annex), b"bitcoin/tapscript",
                                                         sh_sk, counter, None)]
 
         self.log.info("SHRINCS keys run in P2MR leaves")
         tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
                       ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
-        utxos = self.fund(tree, 7)
+        utxos = self.fund(tree, 9)
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
         self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
@@ -315,6 +316,21 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+
+        annex = bytes([ANNEX_TAG])
+        self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), ERR_SHRINCS_SIG,
+                     "SHRINCS key with an annex the signature does not cover", annex=annex)
+        self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0, annex), None,
+                     "SHRINCS key with an annex the signature covers", annex=annex)
+
+        self.log.info("Leaf version 0xc2 with no witness arguments")
+        noargs = Tree([("c2_true", CScript([OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
+                       ("c2_empty", CScript([OP_1, OP_DROP]), LEAF_VERSION_TAPSCRIPT_C2)])
+        noarg_utxos = self.fund(noargs, 2)
+        self.attempt(noarg_utxos, noargs, "c2_true", lambda tx, sp: [], None,
+                     "leaf version 0xc2 with only a script and a control block")
+        self.attempt(noarg_utxos, noargs, "c2_empty", lambda tx, sp: [], ERR_CLEANSTACK,
+                     "leaf version 0xc2 leaving an empty stack")
 
         self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
         tx, spent = self.spend(next(utxos))
