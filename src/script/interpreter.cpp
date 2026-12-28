@@ -376,6 +376,9 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
      *    the script execution fails when using non-empty invalid signature.
      */
     // SHRINCS (48-byte) and P-521 (66-byte) keys: only in leaves of version 0xc2 (bip-tapscript-c2).
+    // 0xc2 is a defined leaf version, not one of the undefined future leaf versions that BIP 360
+    // says must succeed. Its leaves are only executed as 0xc2 when SCRIPT_VERIFY_TAPSCRIPT_C2 is set
+    // (see ExecuteTapleaf); the rules below apply only in that case.
     const bool shrincs_key{sigversion == SigVersion::TAPSCRIPT_C2 && pubkey.size() == shrincs::PUBKEY_SIZE};
     const bool p521_key{sigversion == SigVersion::TAPSCRIPT_C2 && pubkey.size() == P521_PUBKEY_SIZE};
     success = !sig.empty();
