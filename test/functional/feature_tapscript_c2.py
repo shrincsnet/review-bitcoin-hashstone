@@ -42,6 +42,7 @@ from test_framework.messages import (
     ser_string_vector,
 )
 from test_framework.script import (
+    ANNEX_TAG,
     CScript,
     CScriptOp,
     LEAF_VERSION_TAPSCRIPT,
@@ -96,6 +97,8 @@ CTX = b"bitcoin/tapscript"
 KEY_VERSION = 0x03
 LARGE = 600  # a witness element larger than MAX_SCRIPT_ELEMENT_SIZE (520)
 MAX_ELEMENT = 6000  # MAX_TAPSCRIPT_C2_ELEMENT_SIZE
+# One OP_SUCCESSx value below 187 from each range, OP_RESERVED (80) included.
+SUCCESS_VALUES = (80, 98, 126, 131, 137, 141, 149)
 
 ERR_SIG_SIZE = "Invalid SHRINCS signature size"
 ERR_HASHTYPE = "Invalid SHRINCS signature hash type"
@@ -189,10 +192,11 @@ class TapscriptC2Test(BitcoinTestFramework):
                                     leaf_ver=self.tap.leaves[leaf].version,
                                     codeseparator_pos=codesep, key_version=key_version)
 
-    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None):
+    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None, annex=None):
         tx, spent = self.spend()
         tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+        tx.wit.vtxinwit[0].scriptWitness.stack = (make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)] +
+                                                  ([annex] if annex is not None else []))
         self.dump.add(tx, spent, 0, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         if relay_error is not None:
             res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
@@ -305,6 +309,7 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("success_wins", CScript([CScriptOp(0xbb)])),
             # What 0xc2 keeps of tapscript, and the same opcodes, keys and sizes in leaf version 0xc0.
             ("success_d2", CScript([CScriptOp(0xd2)])),
+            *[(f"success_{n}", CScript([CScriptOp(n)])) for n in SUCCESS_VALUES],
             ("multisig", CScript([OP_0, OP_0, OP_0, OP_CHECKMULTISIG])),
             ("minimalif", CScript([OP_IF, OP_1, OP_ENDIF])),
             ("c0_single", CScript([a.pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT),
@@ -324,7 +329,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(152)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -463,6 +468,13 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.log.info("The rest of tapscript applies in leaf version 0xc2")
         self.attempt("success_wins", lambda tx, sp: [too_big], None, "OP_SUCCESS187 precedes the element limit")
         self.attempt("success_d2", lambda tx, sp: [], None, "0xd2 is OP_SUCCESS210", relay_error=ERR_OP_SUCCESS)
+        for n in SUCCESS_VALUES:
+            self.attempt(f"success_{n}", lambda tx, sp: [], None, f"{n:#x} is OP_SUCCESS{n}")
+        annex = bytes([ANNEX_TAG])
+        self.attempt("success_wins", lambda tx, sp: [too_big], None, "OP_SUCCESS187 with an annex and an oversized element",
+                     annex=annex)
+        self.attempt("success_d2", lambda tx, sp: [], None, "OP_SUCCESS210 with an annex: relay rejects the annex",
+                     annex=annex, relay_error="bad-witness-nonstandard")
         self.attempt("multisig", lambda tx, sp: [], ERR_MULTISIG, "OP_CHECKMULTISIG is disabled")
         self.attempt("minimalif", lambda tx, sp: [b"\x02"], ERR_MINIMALIF, "OP_IF takes a minimal argument")
         self.attempt("drop", lambda tx, sp: [b""] * 1001, ERR_STACK_SIZE, "1001 initial elements")
