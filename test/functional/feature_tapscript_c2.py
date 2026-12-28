@@ -245,20 +245,24 @@ class TapscriptC2Test(BitcoinTestFramework):
         sf_counter = 22
         sf_size = len(a.sign(bytes(32), counter=sf_counter))
 
-        def drain(sig_size, weight):
+        def drain(sig_size, weight, tail=None):
             """A leaf that drains the budget with 50-weight checks of an unknown key, then checks one SHRINCS
-            signature of sig_size bytes charged weight, and the leaf's total charge. Without padding the
+            signature of sig_size bytes charged weight (or runs tail instead), and the leaf's total charge. Without padding the
             budget falls some 250 short; two dropped witness elements of up to 252 bytes pad it."""
             n = 0
             while True:
                 n += 1
-                script = CScript([OP_2DROP] + [OP_2DUP, OP_CHECKSIGVERIFY] * n + [OP_CHECKSIGVERIFY, a.pk, OP_CHECKSIG])
+                script = CScript([OP_2DROP] + [OP_2DUP, OP_CHECKSIGVERIFY] * n + [OP_CHECKSIGVERIFY] + (tail or [a.pk, OP_CHECKSIG]))
                 stack = [bytes(sig_size), b"\x01", key33, b"", b"", bytes(script), bytes(33 + 32 * 6)]
                 charge = 50 * (n + 1) + weight
                 if charge - (50 + len(ser_string_vector(stack))) >= 250:
                     return script, charge
         mix_stateful, mix_stateful_charge = drain(sf_size, 160)
         mix_stateless, mix_stateless_charge = drain(5777, 750)
+        # Final check by a 32-byte key (50), by OP_CHECKSIGADD of an unknown key (50), and an empty signature on a 48-byte key (0).
+        mix_xonly, mix_xonly_charge = drain(64, 50, [xpk, OP_CHECKSIG])
+        mix_add, mix_add_charge = drain(1, 50, [OP_0, key33, OP_CHECKSIGADD])
+        mix_empty, mix_empty_charge = drain(0, 0, [a.pk, OP_CHECKSIG, OP_NOT])
         big = bytes(range(256)) * 2 + b"\x07" * (LARGE - 512)
         biggest = b"\x09" * MAX_ELEMENT
         too_big = b"\x09" * (MAX_ELEMENT + 1)
@@ -272,6 +276,9 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("unknown", CScript([unknown, OP_CHECKSIG])),
             ("mix_stateful", mix_stateful),
             ("mix_stateless", mix_stateless),
+            ("mix_xonly", mix_xonly),
+            ("mix_add", mix_add),
+            ("mix_empty", mix_empty),
             ("unknown_false", CScript([unknown, OP_CHECKSIG, OP_NOT])),
             # Six 80-byte items are dropped, then relay refuses the unknown key as discouraged.
             ("unknown_relay", CScript([OP_2DROP, OP_2DROP, OP_2DROP, unknown, OP_CHECKSIG])),
@@ -324,7 +331,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(149)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -421,6 +428,22 @@ class TapscriptC2Test(BitcoinTestFramework):
                     assert_equal(len(shrincs_sig), size)
                     return [shrincs_sig, b"\x01", key33] + pad
                 self.attempt(leaf, stack, err, f"checks of an unknown key then one of a SHRINCS key: {what}")
+
+        def xonly_sig(tx, sp, leaf):
+            return sign_schnorr(sk, self.sighash(tx, sp, leaf, key_version=0), bytes(32))
+
+        # The same boundary for the rules the spends above do not pin: budget of exactly the charge, and one less.
+        for leaf, charge, size, make_sig, desc in [
+                ("mix_xonly", mix_xonly_charge, 64, xonly_sig, "a 32-byte key costs 50"),
+                ("mix_add", mix_add_charge, 1, lambda tx, sp, leaf: b"\x01", "OP_CHECKSIGADD costs 50"),
+                ("mix_empty", mix_empty_charge, 0, lambda tx, sp, leaf: b"", "an empty signature on a 48-byte key costs 0")]:
+            exact, short = pads(leaf, [bytes(size), b"\x01", key33], charge)
+            for pad, err, what in [(exact, None, f"budget of exactly {charge} suffices"), (short, ERR_WEIGHT, f"budget of {charge - 1} does not")]:
+                def stack(tx, sp, leaf=leaf, make_sig=make_sig, size=size, pad=pad):
+                    signature = make_sig(tx, sp, leaf)
+                    assert_equal(len(signature), size)
+                    return [signature, b"\x01", key33] + pad
+                self.attempt(leaf, stack, err, f"{desc}: {what}")
 
         self.log.info("OP_CHECKSIGVERIFY and OP_CHECKSIGADD")
         self.attempt("verify", sig(a, "verify"), None, "OP_CHECKSIGVERIFY, valid signature")
