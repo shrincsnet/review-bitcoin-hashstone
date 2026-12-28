@@ -414,6 +414,9 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
          *  New public key version softforks should be defined before this `else` block.
          *  Generally, the new code should not do anything but failing the script execution. To avoid
          *  consensus bugs, it should not modify any existing values (including `success`).
+         *
+         *  Note that this block is reached for an empty signature as well: the key length is still
+         *  examined, so relay policy rejects an unknown key type even when the signature is empty.
          */
         if ((flags & SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_PUBKEYTYPE) != 0) {
             return set_error(serror, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_PUBKEYTYPE);

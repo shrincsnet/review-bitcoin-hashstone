@@ -336,6 +336,8 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
             const auto last = stack.back();
             if (stack.size() >= 2 && !last.empty() && last[0] == ANNEX_TAG) {
                 // Annexes are nonstandard as long as no semantics are defined for them.
+                // This applies to every P2MR spend, including leaf version 0xc2, and is decided
+                // before the leaf version is read.
                 return false;
             }
             if (stack.size() >= 2) {
