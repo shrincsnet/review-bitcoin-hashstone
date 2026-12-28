@@ -17,9 +17,22 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+//! Decode a hex field of a vector file. Malformed hex fails the test instead of silently
+//! becoming empty bytes; an empty string is valid, as for an empty message or context.
+std::vector<unsigned char> VectorHex(const std::string& hex)
+{
+    const auto bytes{TryParseHex<unsigned char>(hex)};
+    BOOST_REQUIRE_MESSAGE(bytes.has_value(), "malformed hex in test vector: " << hex.substr(0, 64));
+    return *bytes;
+}
+} // namespace
 
 BOOST_FIXTURE_TEST_SUITE(shrincs_tests, BasicTestingSetup)
 
@@ -32,10 +45,10 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     size_t valid{0}, stateless{0};
     for (const UniValue& vec : vectors.getValues()) {
-        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
-        const auto msg{ParseHex(vec["msg"].get_str())};
-        const auto ctx{ParseHex(vec["ctx"].get_str())};
-        const auto sig{ParseHex(vec["sig"].get_str())};
+        const auto pubkey{VectorHex(vec["pubkey"].get_str())};
+        const auto msg{VectorHex(vec["msg"].get_str())};
+        const auto ctx{VectorHex(vec["ctx"].get_str())};
+        const auto sig{VectorHex(vec["sig"].get_str())};
         const bool expected{vec["valid"].get_bool()};
         BOOST_CHECK_MESSAGE(shrincs::Verify(msg, sig, ctx, pubkey) == expected, vec["comment"].get_str());
         if (!expected) continue;
@@ -89,12 +102,12 @@ BOOST_AUTO_TEST_CASE(leaf_index_of_four_bytes)
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     int deep{0};
     for (const UniValue& vec : vectors.getValues()) {
-        const auto sig{ParseHex(vec["sig"].get_str())};
+        const auto sig{VectorHex(vec["sig"].get_str())};
         if (!vec["valid"].get_bool() || 255 - sig[0] < 40 || sig[0] == 255) continue;
         ++deep;
         auto wide{sig};
         wide.insert(wide.begin() + 17, 4, 0);
-        BOOST_CHECK(!shrincs::Verify(ParseHex(vec["msg"].get_str()), wide, ParseHex(vec["ctx"].get_str()), ParseHex(vec["pubkey"].get_str())));
+        BOOST_CHECK(!shrincs::Verify(VectorHex(vec["msg"].get_str()), wide, VectorHex(vec["ctx"].get_str()), VectorHex(vec["pubkey"].get_str())));
     }
     BOOST_CHECK_GE(deep, 5);
 }
@@ -110,7 +123,7 @@ BOOST_AUTO_TEST_CASE(signature_size)
     const UniValue vectors{read_json(json_tests::shrincs_vectors)};
     for (const UniValue& vec : vectors.getValues()) {
         if (!vec["valid"].get_bool()) continue;
-        const auto sig{ParseHex(vec["sig"].get_str())};
+        const auto sig{VectorHex(vec["sig"].get_str())};
         BOOST_CHECK_EQUAL(shrincs::SignatureSize(sig[0]), sig.size());
     }
 }

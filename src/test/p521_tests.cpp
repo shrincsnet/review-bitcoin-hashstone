@@ -19,6 +19,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -30,12 +31,21 @@ struct P521Vector {
     std::string comment;
 };
 
+//! Decode a hex field of the vector file. Malformed hex fails the test instead of silently
+//! becoming empty bytes; an empty string is valid, as for the empty message.
+std::vector<unsigned char> VectorHex(const std::string& hex)
+{
+    const auto bytes{TryParseHex<unsigned char>(hex)};
+    BOOST_REQUIRE_MESSAGE(bytes.has_value(), "malformed hex in test vector: " << hex.substr(0, 64));
+    return *bytes;
+}
+
 std::vector<P521Vector> ReadVectors()
 {
     std::vector<P521Vector> out;
     const UniValue vectors{read_json(json_tests::p521_schnorr_vectors)};
     for (const UniValue& v : vectors.getValues()) {
-        out.push_back({ParseHex(v["pubkey"].get_str()), ParseHex(v["msg"].get_str()), ParseHex(v["sig"].get_str()),
+        out.push_back({VectorHex(v["pubkey"].get_str()), VectorHex(v["msg"].get_str()), VectorHex(v["sig"].get_str()),
                        v["valid"].get_bool(), v["comment"].get_str()});
     }
     return out;
