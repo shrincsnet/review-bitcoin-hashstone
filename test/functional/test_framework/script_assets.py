@@ -12,6 +12,9 @@ src/test/pq_script_assets_tests.cpp, which reads src/test/data/pq_script_assets.
 
 from collections import OrderedDict
 import json
+import os
+import shutil
+import tempfile
 
 # Consensus flags of a block where every deployment of this branch is active.
 FLAGS_ALL = "P2SH,DERSIG,CHECKLOCKTIMEVERIFY,CHECKSEQUENCEVERIFY,WITNESS,NULLDUMMY,TAPROOT,P2MR,TAPSCRIPT_C2"
@@ -61,6 +64,24 @@ class AssetDump:
                 existing = json.load(f)
         except FileNotFoundError:
             pass
-        with open(self.path, "w", encoding="utf8") as f:
-            json.dump(existing + self.entries, f, indent=1)
-            f.write("\n")
+        # Serialize everything before touching the filesystem, then replace the
+        # destination atomically, so a failure or interruption keeps the old file.
+        data = json.dumps(existing + self.entries, indent=1) + "\n"
+        directory = os.path.dirname(os.path.abspath(self.path))
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".script_assets_", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf8") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            if os.path.exists(self.path):
+                shutil.copymode(self.path, tmp)
+            else:
+                os.chmod(tmp, 0o644)
+            os.replace(tmp, self.path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+            raise
