@@ -360,14 +360,27 @@ class P521TapscriptTest(BitcoinTestFramework):
         assert_equal((info["type"], info["height"], info["active"]), ("buried", h, False))
         tx, _ = self.spend(case, next(utxos))
         self.set_witness(case, tx, "single", [b"\x01" * 3])
+        # Tip is H - 2: relay already refuses the unknown leaf version, although a block at H - 1 accepts it.
+        res = node.testmempoolaccept([tx.serialize().hex()])[0]
+        assert not res["allowed"] and ERR_LEAF_VERSION in res["reject-reason"], res
         self.block_submit([tx], None, f"height {h - 1}: garbage signature passes")
         assert node.getdeploymentinfo()["deployments"]["hashstone"]["active"]
         height = node.getblockcount() + 1
         tx, spent = self.spend(case, next(utxos))
         self.set_witness(case, tx, "single", [b"\x01" * 3])
+        # Tip is H - 1: relay already runs the leaf and refuses the garbage signature.
+        res = node.testmempoolaccept([tx.serialize().hex()])[0]
+        assert not res["allowed"] and ERR_SIZE in res["reject-reason"], res
         self.block_submit([tx], ERR_SIZE, f"height {height}: garbage signature fails")
         self.set_witness(case, tx, "single", [self.sign(case, tx, spent, "single", 0)])
         self.block_submit([tx], None, f"height {height}: valid signature")
+        # One deployment sets both script flags: neither at H - 1, both at H.
+        assert_equal(height, h)
+        flags_below = set(node.getdeploymentinfo(node.getblockhash(h - 1))["script_flags"])
+        flags_at = set(node.getdeploymentinfo(node.getblockhash(h))["script_flags"])
+        for name in ("P2MR", "TAPSCRIPT_C2"):
+            assert name not in flags_below, f"{name} present at height {h - 1}: {sorted(flags_below)}"
+            assert name in flags_at, f"{name} absent at height {h}: {sorted(flags_at)}"
 
     def fund_unchecked(self, case, count):
         """Like fund(), but the split spends "single" with a garbage signature."""
