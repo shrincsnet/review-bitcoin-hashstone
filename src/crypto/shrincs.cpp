@@ -47,13 +47,18 @@ constexpr size_t SPHX_SIGNATURE_SIZE{N + FORS_SIGNATURE_SIZE + HYPERTREE_SIGNATU
 constexpr unsigned FXMSS_HEIGHT{255};
 constexpr unsigned FXMSS_INDEX_BITS{32};
 constexpr unsigned WOTS_C_CHAIN_COUNT{32};
-constexpr unsigned WOTS_C_CONSTANT_SUM{240};
+//! Every valid WOTS+C digit list sums to half of the largest possible sum, so the signer
+//! can grind a counter until the hash hits it. The product is even, so the division is exact.
+constexpr unsigned WOTS_C_CONSTANT_SUM{WOTS_C_CHAIN_COUNT * WOTS_CHAIN_MAX / 2};
 constexpr size_t WOTS_C_CHAINS_SIZE{WOTS_C_CHAIN_COUNT * N};
 
 static_assert(1 + SPHX_SIGNATURE_SIZE == STATELESS_SIGNATURE_SIZE);
 static_assert(1 + N + 1 + 2 + WOTS_C_CHAINS_SIZE + N == STATEFUL_SIGNATURE_SIZE_MIN);
 static_assert(1 + N + FXMSS_INDEX_BITS / 8 + 2 + WOTS_C_CHAINS_SIZE + N * FXMSS_HEIGHT == STATEFUL_SIGNATURE_SIZE_MAX);
 static_assert(FORS_DIGEST_SIZE + SPHX_DIGEST_TREE_INDEX_SIZE + SPHX_DIGEST_LEAF_INDEX_SIZE <= CSHA256::OUTPUT_SIZE);
+// The constant sum is 240 for the deployed parameters, and the division above must be exact.
+static_assert(WOTS_C_CHAIN_COUNT * WOTS_CHAIN_MAX % 2 == 0);
+static_assert(WOTS_C_CONSTANT_SUM == 240);
 
 // ADRS types.
 constexpr uint8_t SL_WOTS_TW_HASH{0};
@@ -152,6 +157,12 @@ public:
         return Finish(hasher);
     }
 };
+
+// Nibbles below splits a hash into 4-bit digits, so the chain width must be 4 bits and the
+// truncated hash (N bytes) must hold exactly the digits of every WOTS+C chain.
+static_assert(WOTS_CHAIN_BITS == 4);
+static_assert(WOTS_C_CHAIN_COUNT * WOTS_CHAIN_BITS == 8 * N);
+static_assert(WOTS_TW_CHAIN_COUNT1 * WOTS_CHAIN_BITS <= 8 * N);
 
 /** base_2b for b = 4: the nibbles of x, most significant first. */
 template <size_t COUNT>
