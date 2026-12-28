@@ -113,6 +113,8 @@ ERR_PUSH_SIZE = "Push value size limit exceeded"
 ERR_STACK_SIZE = "Stack size limit exceeded"
 ERR_WEIGHT = "Too much signature validation relative to witness weight"
 ERR_EVAL_FALSE = "Script evaluated without error but finished with a false/empty top stack element"
+ERR_BAD_OPCODE = "Opcode missing or not understood"
+ERR_EQUALVERIFY = "Script failed an OP_EQUALVERIFY operation"
 ERR_EMPTY_PUBKEY = "Empty public key in tapscript"
 ERR_UPGRADABLE = "Public key version reserved for soft-fork upgrades"
 
@@ -321,10 +323,25 @@ class TapscriptC2Test(BitcoinTestFramework):
             # The largest push by OP_PUSHDATA4, which is not minimal.
             ("push4", CScript(bytes([0x4e]) + MAX_ELEMENT.to_bytes(4, "little") + biggest + bytes(CScript([OP_DROP, OP_1])))),
         ]
+        # A large push in front of OP_SUCCESS80 (0x50): the scan for success opcodes skips the push without a size test.
+        for push_op, width, label in ((0x4d, 2, "push2"), (0x4e, 4, "push4")):
+            for size in (521, 5778, MAX_ELEMENT):
+                leaves.append((f"success_{label}_{size}",
+                               CScript(bytes([push_op]) + size.to_bytes(width, "little") + b"\x09" * size + bytes([0x50]))))
+        leaves += [
+            # A well-formed push over the limit in a branch that is not taken, then a success opcode.
+            ("success_unexec", CScript([OP_0, OP_IF, too_big, OP_ENDIF, CScriptOp(0x50)])),
+            # OP_VERIF and OP_VERNOTIF fail even in a branch that is not taken.
+            ("verif", CScript([OP_0, OP_IF, CScriptOp(0x65), OP_ENDIF, OP_1])),
+            ("vernotif", CScript([OP_0, OP_IF, CScriptOp(0x66), OP_ENDIF, OP_1])),
+            # Comparison of two separate large elements.
+            ("large_equal", CScript([OP_EQUAL])),
+            ("large_equalverify", CScript([OP_EQUALVERIFY, OP_1])),
+        ]
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(160)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -476,6 +493,35 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("c0_success", lambda tx, sp: [b"\x01"], None, "0xd2 is OP_SUCCESS210 in leaf version 0xc0",
                      relay_error=ERR_OP_SUCCESS)
         self.attempt("c4", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted", relay_error=ERR_LEAF_VERSION)
+
+        self.log.info("OP_SUCCESSx scan: pushes are skipped without a size test")
+        for label in ("push2", "push4"):
+            for size in (521, 5778, MAX_ELEMENT):
+                self.attempt(f"success_{label}_{size}", lambda tx, sp: [], None,
+                             f"a {size}-byte {label} push before OP_SUCCESS80")
+        self.attempt("success_unexec", lambda tx, sp: [], None,
+                     f"a {MAX_ELEMENT + 1}-byte push in an unexecuted OP_IF before OP_SUCCESS80",
+                     relay_error=ERR_OP_SUCCESS)
+
+        self.log.info("OP_VERIF and OP_VERNOTIF fail even when unexecuted")
+        self.attempt("verif", lambda tx, sp: [], ERR_BAD_OPCODE, "OP_VERIF after OP_0 OP_IF")
+        self.attempt("vernotif", lambda tx, sp: [], ERR_BAD_OPCODE, "OP_VERNOTIF after OP_0 OP_IF")
+
+        self.log.info("Comparison of two separate large elements")
+        same = b"\x09" * MAX_ELEMENT
+        self.attempt("large_equal", lambda tx, sp: [big, bytes(big)], None, f"OP_EQUAL of equal {LARGE}-byte elements")
+        self.attempt("large_equal", lambda tx, sp: [same, b"\x09" * MAX_ELEMENT], None,
+                     f"OP_EQUAL of equal {MAX_ELEMENT}-byte elements")
+        self.attempt("large_equal", lambda tx, sp: [same, same[:-1] + b"\x0a"], ERR_EVAL_FALSE,
+                     f"OP_EQUAL of {MAX_ELEMENT}-byte elements differing in the last byte")
+        self.attempt("large_equal", lambda tx, sp: [same, b"\x0a" + same[1:]], ERR_EVAL_FALSE,
+                     f"OP_EQUAL of {MAX_ELEMENT}-byte elements differing in the first byte")
+        self.attempt("large_equal", lambda tx, sp: [same, same[:-1]], ERR_EVAL_FALSE,
+                     f"OP_EQUAL of elements of {MAX_ELEMENT} and {MAX_ELEMENT - 1} bytes")
+        self.attempt("large_equalverify", lambda tx, sp: [same, b"\x09" * MAX_ELEMENT], None,
+                     f"OP_EQUALVERIFY of equal {MAX_ELEMENT}-byte elements")
+        self.attempt("large_equalverify", lambda tx, sp: [same, same[:-1] + b"\x0a"], ERR_EQUALVERIFY,
+                     f"OP_EQUALVERIFY of {MAX_ELEMENT}-byte elements differing in the last byte")
 
         self.log.info("Deployment inactive: leaf version 0xc2 succeeds unexecuted")
         self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
