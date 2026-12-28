@@ -186,7 +186,7 @@ class P2MRTest(BitcoinTestFramework):
         tree = Tree([("secp", CScript([pk, OP_CHECKSIG])),
                      [("drop", CScript([OP_DROP, pk, OP_CHECKSIG])),
                       ("future", CScript([OP_FALSE]), 0xc4)]])
-        utxos = self.fund(tree, 11)
+        utxos = self.fund(tree, 15)
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), None, "secp256k1 key, valid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 64], ERR_SIG, "secp256k1 key, invalid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b""], ERR_EVAL_FALSE, "secp256k1 key, empty signature leaves false")
@@ -207,12 +207,19 @@ class P2MRTest(BitcoinTestFramework):
                      annex=annex)
         self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc4 with an annex",
                      annex=bytes([ANNEX_TAG, 1]))
+        # Annexes whose length needs a multi-byte CompactSize prefix (0xfd + 2 bytes) when hashed.
+        for annex_len in (253, 300):
+            long_annex = bytes([ANNEX_TAG]) + b"\x01" * (annex_len - 1)
+            self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), ERR_SIG,
+                         f"annex of {annex_len} bytes the signature does not cover", annex=long_annex)
+            self.attempt(utxos, tree, "secp", schnorr(tree, "secp", long_annex), None,
+                         f"annex of {annex_len} bytes the signature covers", annex=long_annex)
 
         self.log.info("Script tree of depth 0: its one leaf runs too (BIP 360 0.13.0)")
         nofn = [pk2, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]
         single = Tree([("leaf", CScript(nofn))])
         assert_equal(single.control("leaf"), bytes([LEAF_VERSION_TAPSCRIPT | 1]))
-        utxos = self.fund(single, 3)
+        utxos = self.fund(single, 4)
 
         def both(tx, sp):
             msg = self.sighash(tx, sp, single, "leaf")
@@ -220,6 +227,8 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, single, "leaf", both, None, "2-of-2 of secp256k1 keys")
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"", b""], ERR_EVAL_FALSE, "empty signatures leave 0")
         self.attempt(utxos, single, "leaf", lambda tx, sp: [b"\x01" * 64, b""], ERR_SIG, "invalid signature")
+        self.attempt(utxos, single, "leaf", both, ERR_MISMATCH, "one-leaf output with a 33-byte control block",
+                     control=bytes([LEAF_VERSION_TAPSCRIPT | 1]) + b"\x5a" * 32)
 
         self.shrincs_keys()
         self.p521_keys(sk, pk)
