@@ -323,7 +323,15 @@ class TapscriptC2Test(BitcoinTestFramework):
         ]
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
-        self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
+
+        def tap_of_parity(negflag):
+            """A Taproot output of leaves whose output key has the given parity (the control byte's bit 0)."""
+            while True:
+                tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
+                if tap.negflag == negflag:
+                    return tap
+
+        self.tap = tap_of_parity(0)
         self.utxos = self.fund(143)
 
         def sig(key, leaf, hash_type=0, **kwargs):
@@ -476,6 +484,22 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("c0_success", lambda tx, sp: [b"\x01"], None, "0xd2 is OP_SUCCESS210 in leaf version 0xc0",
                      relay_error=ERR_OP_SUCCESS)
         self.attempt("c4", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted", relay_error=ERR_LEAF_VERSION)
+
+        self.log.info("Odd output key parity: control byte 0xc3")
+        even_tap, even_utxos = self.tap, self.utxos
+        self.tap = tap_of_parity(1)
+        assert_equal(self.control("single")[0], LEAF_VERSION_TAPSCRIPT_C2 + 1)
+        self.utxos = self.fund(8)
+        self.attempt("single", sig(a, "single", counter=sf_counter), None, "odd parity: stateful signature")
+        self.attempt("single", alter(sig(a, "single", counter=sf_counter), lambda s: s[:100] + bytes([s[100] ^ 1]) + s[101:]), ERR_SIG,
+                     "odd parity: altered byte")
+        self.attempt("drop", lambda tx, sp: [biggest], None, f"odd parity: a {MAX_ELEMENT}-byte witness element")
+        self.relay("single", sig(a, "single", counter=sf_counter), True, "odd parity: stateful signature")
+        self.relay("drop", lambda tx, sp: [b"\x07" * 5778], True, "odd parity: a 5778-byte item in leaf version 0xc2")
+        self.relay("drop", lambda tx, sp: [b"\x07" * 5779], False, "odd parity: a 5779-byte item in leaf version 0xc2")
+        self.relay("c0_drop", lambda tx, sp: [b"\x07" * 80], True, "odd parity: an 80-byte item in leaf version 0xc0")
+        self.relay("c0_drop", lambda tx, sp: [b"\x07" * 81], False, "odd parity: an 81-byte item in leaf version 0xc0")
+        self.tap, self.utxos = even_tap, even_utxos
 
         self.log.info("Deployment inactive: leaf version 0xc2 succeeds unexecuted")
         self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
