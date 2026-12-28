@@ -78,6 +78,7 @@ ERR_WITNESS_EMPTY = "Witness program was passed an empty witness"
 REQUIRES = {
     "shrincs": {"TAPSCRIPT_C2"}, "shrincs2": {"TAPSCRIPT_C2"}, "c2_drop": {"TAPSCRIPT_C2"},
     "p521": {"TAPSCRIPT_C2"}, "reuse": {"TAPSCRIPT_C2"}, "p521leaf": {"TAPSCRIPT_C2"}, "p521nofn": {"TAPSCRIPT_C2"},
+    "push_max": {"TAPSCRIPT_C2"}, "push_over": {"TAPSCRIPT_C2"}, "push4": {"TAPSCRIPT_C2"}, "c2_annex": {"TAPSCRIPT_C2"},
 }
 
 
@@ -242,8 +243,9 @@ class P2MRTest(BitcoinTestFramework):
                      control=deep.control("deep") + bytes(32))
 
         self.log.info("Witness stacks too small for a script path, and an empty control block")
-        utxos = self.fund(tree, 4)
+        utxos = self.fund(tree, 5)
         for stack, err, msg in (([], ERR_WITNESS_EMPTY, "no elements"),
+                                ([bytes([ANNEX_TAG])], ERR_MISMATCH, "one element starting with the annex tag is not an annex"),
                                 ([tree.control("future")], ERR_MISMATCH, "one element"),
                                 ([tree.control("future"), bytes([ANNEX_TAG])], ERR_MISMATCH, "two elements, the last an annex"),
                                 ([bytes(tree.leaves["future"][1]), b""], ERR_CONTROL_SIZE, "an empty control block")):
@@ -315,6 +317,7 @@ class P2MRTest(BitcoinTestFramework):
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
+        self.c2_push_and_annex()
 
         self.log.info("Relay: a stateless SHRINCS signature (5777 bytes) in a P2MR leaf")
         tx, spent = self.spend(next(utxos))
@@ -323,6 +326,29 @@ class P2MRTest(BitcoinTestFramework):
                                                   [bytes(tree.leaves["shrincs"][1]), tree.control("shrincs")])
         res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
         assert res["allowed"], res
+
+    def c2_push_and_annex(self):
+        """Script pushes at the 6000-byte limit, and annexes, in P2MR leaves of version 0xc2."""
+        self.log.info("Script pushes of 6000 and 6001 bytes in P2MR leaves of version 0xc2")
+        push4 = bytes([0x4e]) + (6000).to_bytes(4, "little") + b"\x07" * 6000 + bytes([OP_DROP, OP_1])
+        tree = Tree([("push_max", CScript([b"\x07" * 6000, OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
+                     [("push_over", CScript([b"\x07" * 6001, OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
+                      ("push4", CScript(push4), LEAF_VERSION_TAPSCRIPT_C2)]])
+        utxos = self.fund(tree, 3)
+        self.attempt(utxos, tree, "push_max", lambda tx, sp: [], None, "a 6000-byte push (OP_PUSHDATA2) in leaf version 0xc2")
+        self.attempt(utxos, tree, "push_over", lambda tx, sp: [], ERR_PUSH_SIZE, "a 6001-byte push in leaf version 0xc2")
+        self.attempt(utxos, tree, "push4", lambda tx, sp: [], None, "a 6000-byte push (OP_PUSHDATA4) in leaf version 0xc2")
+
+        self.log.info("Annexes in a P2MR leaf of version 0xc2: not on the stack, not subject to element limits")
+        single = Tree([("c2_annex", CScript([OP_1]), LEAF_VERSION_TAPSCRIPT_C2)])
+        utxos = self.fund(single, 4)
+        self.attempt(utxos, single, "c2_annex", lambda tx, sp: [], None, "leaf version 0xc2 without an annex")
+        self.attempt(utxos, single, "c2_annex", lambda tx, sp: [], None, "leaf version 0xc2 with an annex of 1 byte",
+                     annex=bytes([ANNEX_TAG]))
+        self.attempt(utxos, single, "c2_annex", lambda tx, sp: [], None, "leaf version 0xc2 with an annex of 521 bytes",
+                     annex=bytes([ANNEX_TAG]) + b"\x01" * 520)
+        self.attempt(utxos, single, "c2_annex", lambda tx, sp: [], None, "leaf version 0xc2 with an annex of 6001 bytes",
+                     annex=bytes([ANNEX_TAG]) + b"\x01" * 6000)
 
     def p521_keys(self, sk, pk):
         """P-521 keys (bip-tapscript-c2) in P2MR leaves, as in Taproot script paths."""
