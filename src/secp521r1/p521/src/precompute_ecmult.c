@@ -36,7 +36,7 @@ static void print_fe32(FILE *fp, const p521_fe_storage *f) {
 
 static void print_table(FILE *fp, const char *name, const p521_ge_storage *table, size_t size) {
     size_t i;
-    fprintf(fp, "const p521_ge_storage %s[%lu] = {\n", name, (unsigned long)size);
+    fprintf(fp, "const p521_ge_storage %s[ECMULT_TABLE_SIZE_G] = {\n", name);
     for (i = 0; i < size; i++) {
         fprintf(fp, "    {");
         print_fe32(fp, &table[i].x);
@@ -79,6 +79,9 @@ int main(int argc, char **argv) {
     fprintf(fp, "p521_ge_storage p521_pre_g[ECMULT_TABLE_SIZE_G];\n");
     fprintf(fp, "p521_ge_storage p521_pre_g_261[ECMULT_TABLE_SIZE_G];\n");
     fprintf(fp, "#else\n");
+    fprintf(fp, "#if WINDOW_G != %d\n", WINDOW_G);
+    fprintf(fp, "#error \"precomputed_ecmult.c was generated for WINDOW_G=%d; regenerate the table to use another ECMULT_WINDOW_SIZE\"\n", WINDOW_G);
+    fprintf(fp, "#endif\n");
     print_table(fp, "p521_pre_g", pre_g, table_size);
     fprintf(fp, "\n");
     print_table(fp, "p521_pre_g_261", pre_g_261, table_size);
