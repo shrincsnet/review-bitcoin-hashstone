@@ -45,7 +45,9 @@ inline constexpr unsigned int MAX_PUBKEYS_PER_MULTI_A = 999;
 // Maximum script length in bytes
 inline constexpr int MAX_SCRIPT_SIZE{10'000};
 
-// Maximum number of values on script interpreter stack
+// Maximum number of values on script interpreter stack. The limit applies to
+// the main stack and the altstack combined, so code that appends script to a
+// finished evaluation must count both stacks and leave room for its own pushes.
 inline constexpr int MAX_STACK_SIZE = 1000;
 
 // Threshold for nLockTime: below this value it is interpreted as block number,
