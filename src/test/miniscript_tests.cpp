@@ -500,6 +500,29 @@ void Test(const std::string& ms, const std::string& hexscript, const std::string
 
 BOOST_FIXTURE_TEST_SUITE(miniscript_tests, MiniScriptTest)
 
+BOOST_AUTO_TEST_CASE(clone_preserves_duplicate_key_check)
+{
+    KeyConverter converter(miniscript::MiniscriptContext::P2WSH);
+    const std::string key_a{"03a0434d9e47f3c86235477c7b1ae6ae5d3442d49b1943c2b752a68e2a47e247c7"};
+    const std::string key_b{"036d2b085e9e382ed10b69fc311a03f8641ccfff21574de0927513a49d9a688a00"};
+
+    // A sane expression must stay sane after being cloned.
+    auto sane = miniscript::FromString("and_v(v:pk(" + key_a + "),pk(" + key_b + "))", converter);
+    BOOST_REQUIRE(sane);
+    BOOST_CHECK(sane->IsSane());
+    auto sane_clone = sane->Clone();
+    BOOST_CHECK(sane_clone.IsSane());
+    BOOST_CHECK(sane_clone.CheckDuplicateKey());
+
+    // An expression reusing a key must remain insane after being cloned.
+    auto dup = miniscript::FromString("and_v(v:pk(" + key_a + "),pk(" + key_a + "))", converter);
+    BOOST_REQUIRE(dup);
+    BOOST_CHECK(!dup->IsSane());
+    auto dup_clone = dup->Clone();
+    BOOST_CHECK(!dup_clone.IsSane());
+    BOOST_CHECK(!dup_clone.CheckDuplicateKey());
+}
+
 BOOST_AUTO_TEST_CASE(fixed_tests)
 {
     g_testdata.reset(new TestData());
