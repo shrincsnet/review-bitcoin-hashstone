@@ -15,6 +15,7 @@ apply to, so the mempool applies them once the tip is at H - 1.
 - From a tip at H - 1, valid spends relay and invalid ones are refused.
 """
 
+from test_framework.key import compute_xonly_pubkey
 from test_framework.messages import (
     COutPoint,
     CTransaction,
@@ -29,6 +30,7 @@ from test_framework.script import (
     OP_1,
     OP_2,
     OP_FALSE,
+    taproot_construct,
     taproot_tree_helper,
 )
 from test_framework.test_framework import BitcoinTestFramework
@@ -64,19 +66,22 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
         assert_equal((info["type"], info["height"]), ("buried", height))
         return info["active"]
 
-    def spend(self, utxo, name):
-        """A spend of one of the funded outputs by the leaf name."""
+    def spend(self, utxo, name, kind="p2mr"):
+        """A spend of one of the funded outputs by the leaf name.
+
+        kind is "p2mr" for witness v2 outputs and "tap" for witness v1 Taproot outputs.
+        """
         version, script, _ = LEAVES[name]
         tx = CTransaction()
         tx.version = 2
         tx.vin = [CTxIn(utxo)]
         tx.vout = [CTxOut(AMOUNT - FEE, self.wallet.get_output_script())]
         tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(script), bytes([version | 1]) + self.branches[name]]
+        tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(script), self.controls[kind][name]]
         return tx
 
-    def accept(self, utxo, name):
-        return self.nodes[0].testmempoolaccept([self.spend(utxo, name).serialize().hex()])[0]
+    def accept(self, utxo, name, kind="p2mr"):
+        return self.nodes[0].testmempoolaccept([self.spend(utxo, name, kind).serialize().hex()])[0]
 
     def run_test(self):
         node = self.nodes[0]
@@ -86,10 +91,22 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
         leaves, root = taproot_tree_helper([(name, script, version) for name, (version, script, _) in LEAVES.items()])
         self.branches = {name: branch for name, _, _, branch, _ in leaves}
         spk = CScript([OP_2, root])
+        # Witness v1 Taproot output carrying the same leaves.
+        internal_key = compute_xonly_pubkey((1).to_bytes(32, 'big'))[0]
+        tap_info = taproot_construct(internal_key, [(name, script, version) for name, (version, script, _) in LEAVES.items()])
+        self.controls = {
+            "p2mr": {name: bytes([LEAVES[name][0] | 1]) + self.branches[name] for name in LEAVES},
+            "tap": {
+                name: bytes([leaf.version + (1 if tap_info.negflag else 0)]) + tap_info.internal_pubkey + leaf.merklebranch
+                for name, leaf in tap_info.leaves.items()
+            },
+        }
         utxos = []
         for _ in range(4):
             sent = self.wallet.send_to(from_node=node, scriptPubKey=spk, amount=AMOUNT)
             utxos.append(COutPoint(int(sent["txid"], 16), sent["sent_vout"]))
+        sent = self.wallet.send_to(from_node=node, scriptPubKey=tap_info.scriptPubKey, amount=AMOUNT)
+        tap_utxo = COutPoint(int(sent["txid"], 16), sent["sent_vout"])
         self.generate(node, 1)
 
         height = node.getblockcount() + 4
@@ -122,23 +139,36 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
         assert_equal(node.getblockcount(), height - 2)
         res = self.accept(utxos[1], "c2_true")
         assert not res["allowed"] and ERR_WITNESS_VERSION in res["reject-reason"], res
+        for name in ["c2_true", "c2_false"]:
+            res = self.accept(tap_utxo, name, "tap")
+            assert not res["allowed"], (name, res)
+        assert self.accept(tap_utxo, "c0_true", "tap")["allowed"]
+        assert not self.accept(tap_utxo, "c0_false", "tap")["allowed"]
+
+        self.log.info("A valid spend admitted at H - 2 stays in the mempool across an empty block H - 1")
+        assert not self.restart(height, nonstandard=True)
+        pending_txid = node.sendrawtransaction(self.spend(utxos[3], "c2_true").serialize().hex())
+        node.generateblock(self.wallet.get_address(), [])
+        assert_equal(node.getblockcount(), height - 1)
+        assert_equal(node.getrawmempool(), [pending_txid])
 
         self.log.info("With the tip at H - 1 the mempool applies the rules")
-        self.generate(node, 1)
-        assert_equal(node.getblockcount(), height - 1)
         assert node.getdeploymentinfo()["deployments"]["hashstone"]["active"]
         for nonstandard in [False, True]:
             self.restart(height, nonstandard=nonstandard)
-            for name, (_, _, valid) in LEAVES.items():
-                res = self.accept(utxos[1], name)
-                if valid:
-                    assert res["allowed"], (name, nonstandard, res)
-                else:
-                    assert not res["allowed"] and ERR_EVAL_FALSE in res["reject-reason"], (name, nonstandard, res)
+            self.wait_until(lambda: pending_txid in node.getrawmempool())
+            for kind, outpoint in [("p2mr", utxos[1]), ("tap", tap_utxo)]:
+                for name, (_, _, valid) in LEAVES.items():
+                    res = self.accept(outpoint, name, kind)
+                    if valid:
+                        assert res["allowed"], (kind, name, nonstandard, res)
+                    else:
+                        assert not res["allowed"] and ERR_EVAL_FALSE in res["reject-reason"], (kind, name, nonstandard, res)
 
         self.log.info("Block H contains valid spends of both leaf versions")
         txids = [node.sendrawtransaction(self.spend(utxos[1], "c2_true").serialize().hex()),
-                 node.sendrawtransaction(self.spend(utxos[2], "c0_true").serialize().hex())]
+                 node.sendrawtransaction(self.spend(utxos[2], "c0_true").serialize().hex()),
+                 pending_txid]
         block = node.getblock(self.generate(node, 1)[0])
         assert_equal(block["height"], height)
         assert all(txid in block["tx"] for txid in txids)
