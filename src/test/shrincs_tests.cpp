@@ -77,6 +77,9 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         }
         BOOST_CHECK(!shrincs::Verify(msg, sig, other_ctx, pubkey));
         BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, std::span{pubkey}.first(47)));
+        auto long_key{pubkey};
+        long_key.push_back(0);
+        BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, long_key));
     }
     BOOST_CHECK_GE(valid, 25U);
     BOOST_CHECK_GE(stateless, 2U);
@@ -90,11 +93,14 @@ BOOST_AUTO_TEST_CASE(leaf_index_of_four_bytes)
     int deep{0};
     for (const UniValue& vec : vectors.getValues()) {
         const auto sig{ParseHex(vec["sig"].get_str())};
-        if (!vec["valid"].get_bool() || 255 - sig[0] < 40 || sig[0] == 255) continue;
+        if (!vec["valid"].get_bool() || 255 - sig[0] < 33 || sig[0] == 255) continue;
         ++deep;
-        auto wide{sig};
-        wide.insert(wide.begin() + 17, 4, 0);
-        BOOST_CHECK(!shrincs::Verify(ParseHex(vec["msg"].get_str()), wide, ParseHex(vec["ctx"].get_str()), ParseHex(vec["pubkey"].get_str())));
+        // Index encodings of five to eight bytes (one to four extra zero bytes) all have the wrong length.
+        for (const size_t extra : {size_t{1}, size_t{2}, size_t{3}, size_t{4}}) {
+            auto wide{sig};
+            wide.insert(wide.begin() + 17, extra, 0);
+            BOOST_CHECK(!shrincs::Verify(ParseHex(vec["msg"].get_str()), wide, ParseHex(vec["ctx"].get_str()), ParseHex(vec["pubkey"].get_str())));
+        }
     }
     BOOST_CHECK_GE(deep, 5);
 }
