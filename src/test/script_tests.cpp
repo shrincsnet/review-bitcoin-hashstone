@@ -436,6 +436,19 @@ std::string JSONPrettyPrint(const UniValue& univalue)
 
 BOOST_FIXTURE_TEST_SUITE(script_tests, ScriptTest)
 
+BOOST_AUTO_TEST_CASE(evalscript_rejects_tapscript_without_execdata)
+{
+    // A non-empty signature check in a tapscript leaf must fail cleanly, not assert,
+    // when the caller has no initialized ScriptExecutionData.
+    const CScript script = CScript() << std::vector<unsigned char>(32, 0x01) << OP_CHECKSIG;
+    for (const SigVersion sigversion : {SigVersion::TAPSCRIPT, SigVersion::TAPSCRIPT_C2}) {
+        std::vector<std::vector<unsigned char>> stack{{0x01}};
+        ScriptError err{SCRIPT_ERR_OK};
+        BOOST_CHECK(!EvalScript(stack, script, script_verify_flags{}, BaseSignatureChecker{}, sigversion, &err));
+        BOOST_CHECK(err == SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(script_build)
 {
     const KeyData keys;
