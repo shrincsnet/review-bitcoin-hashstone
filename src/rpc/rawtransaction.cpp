@@ -541,18 +541,32 @@ static RPCMethod decodescript()
         if (!script.HasValidOps() || script.IsUnspendable()) {
             return false;
         }
+        size_t prev_push_size{0};
         for (CScript::const_iterator it{script.begin()}; it != script.end();) {
             opcodetype op;
-            CHECK_NONFATAL(script.GetOp(it, op));
+            std::vector<unsigned char> push_data;
+            CHECK_NONFATAL(script.GetOp(it, op, push_data));
             if (op == OP_CHECKSIGADD || IsOpSuccess(op)) {
                 return false;
             }
+            // Legacy and segwit v0 scripts cannot push more than 520 bytes.
+            if (push_data.size() > MAX_SCRIPT_ELEMENT_SIZE) {
+                return false;
+            }
+            // 48-byte and 66-byte keys are only valid in tapscript; ECDSA checks reject them.
+            if ((op == OP_CHECKSIG || op == OP_CHECKSIGVERIFY) && (prev_push_size == 48 || prev_push_size == 66)) {
+                return false;
+            }
+            prev_push_size = (op <= OP_PUSHDATA4) ? push_data.size() : 0;
         }
         return true;
     }()};
 
     if (can_wrap) {
-        r.pushKV("p2sh", EncodeDestination(ScriptHash(script)));
+        // A P2SH redeemScript cannot exceed 520 bytes, so no usable address exists for larger scripts.
+        if (script.size() <= MAX_SCRIPT_ELEMENT_SIZE) {
+            r.pushKV("p2sh", EncodeDestination(ScriptHash(script)));
+        }
         // P2SH and witness programs cannot be wrapped in P2WSH, if this script
         // is a witness program, don't return addresses for a segwit programs.
         const bool can_wrap_P2WSH{[&] {
