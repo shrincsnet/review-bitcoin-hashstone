@@ -78,44 +78,48 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     const auto combinations{VariedCombinations()};
     const UniValue tests{read_json(json_tests::pq_script_assets)};
     BOOST_REQUIRE(tests.size() > 0);
-    for (const UniValue& test : tests.getValues()) {
+    for (size_t row{0}; row < tests.size(); ++row) {
+        const UniValue& test{tests[row]};
         const std::string comment{test["comment"].get_str()};
-        CMutableTransaction mtx;
-        SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
-        std::vector<CTxOut> prevouts;
-        for (const UniValue& p : test["prevouts"].getValues()) {
-            CTxOut txout;
-            SpanReader{ParseHex(p.get_str())} >> txout;
-            prevouts.push_back(txout);
-        }
-        BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
-        const size_t idx{static_cast<size_t>(test["index"].getInt<int64_t>())};
-        const script_verify_flags test_flags{ParseScriptFlags(test["flags"].get_str())};
-        const bool success{test.exists("success")};
-        const UniValue& spend{success ? test["success"] : test["failure"]};
-
-        ScriptError err;
-        const bool own{Verify(spend, mtx, prevouts, idx, test_flags, cache, err)};
-        BOOST_CHECK_MESSAGE(own == success, comment);
-        if (!success) {
-            BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
-                                comment + ": " + ScriptErrorString(err));
-            // "requires" names every deployment whose rules make the spend fail: without the
-            // others it fails the same way, so an implementation of only those can check it.
-            script_verify_flags required{SCRIPT_VERIFY_NONE};
-            for (const UniValue& name : test["requires"].getValues()) required |= ParseScriptFlags(name.get_str());
-            const script_verify_flags deployments{SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2};
-            BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, test_flags & ~(deployments & ~required), cache, err), comment + " (only required deployments)");
-            BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
-                                comment + " (only required deployments): " + ScriptErrorString(err));
-        }
-        for (const script_verify_flags varied : combinations) {
-            const script_verify_flags flags{(test_flags & ~VARIED) | varied};
-            if (success && (flags & test_flags) == flags) {
-                BOOST_CHECK_MESSAGE(Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (subset of flags)");
+        // Name the row for every failure below, including ones raised while decoding it.
+        BOOST_TEST_CONTEXT("row " << row << ": " << comment) {
+            CMutableTransaction mtx;
+            SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
+            std::vector<CTxOut> prevouts;
+            for (const UniValue& p : test["prevouts"].getValues()) {
+                CTxOut txout;
+                SpanReader{ParseHex(p.get_str())} >> txout;
+                prevouts.push_back(txout);
             }
-            if (!success && (flags & test_flags) == test_flags) {
-                BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (superset of flags)");
+            BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
+            const size_t idx{static_cast<size_t>(test["index"].getInt<int64_t>())};
+            const script_verify_flags test_flags{ParseScriptFlags(test["flags"].get_str())};
+            const bool success{test.exists("success")};
+            const UniValue& spend{success ? test["success"] : test["failure"]};
+
+            ScriptError err;
+            const bool own{Verify(spend, mtx, prevouts, idx, test_flags, cache, err)};
+            BOOST_CHECK_MESSAGE(own == success, comment);
+            if (!success) {
+                BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
+                                    comment + ": " + ScriptErrorString(err));
+                // "requires" names every deployment whose rules make the spend fail: without the
+                // others it fails the same way, so an implementation of only those can check it.
+                script_verify_flags required{SCRIPT_VERIFY_NONE};
+                for (const UniValue& name : test["requires"].getValues()) required |= ParseScriptFlags(name.get_str());
+                const script_verify_flags deployments{SCRIPT_VERIFY_P2MR | SCRIPT_VERIFY_TAPSCRIPT_C2};
+                BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, test_flags & ~(deployments & ~required), cache, err), comment + " (only required deployments)");
+                BOOST_CHECK_MESSAGE(ScriptErrorString(err) == test["error"].get_str(),
+                                    comment + " (only required deployments): " + ScriptErrorString(err));
+            }
+            for (const script_verify_flags varied : combinations) {
+                const script_verify_flags flags{(test_flags & ~VARIED) | varied};
+                if (success && (flags & test_flags) == flags) {
+                    BOOST_CHECK_MESSAGE(Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (subset of flags)");
+                }
+                if (!success && (flags & test_flags) == test_flags) {
+                    BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (superset of flags)");
+                }
             }
         }
     }
