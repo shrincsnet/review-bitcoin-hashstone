@@ -299,4 +299,78 @@ BOOST_AUTO_TEST_CASE(transaction_checker)
     }
 }
 
+// A signature check in a branch that is not taken is neither charged nor made, whatever the
+// signature looks like.
+BOOST_AUTO_TEST_CASE(untaken_branch_checks)
+{
+    const valtype key(shrincs::PUBKEY_SIZE, 0x02);
+    const valtype stateful{0x01, 0x00};
+    valtype stateless{SHRINCS_STATELESS_INDICATOR, 0x01};
+    valtype huge(5777, 0x00);
+    huge[0] = SHRINCS_STATELESS_INDICATOR;
+
+    for (const valtype& dead_sig : {stateless, huge}) {
+        // The branch alone, with no budget at all.
+        CountingChecker alone;
+        const CScript dead{CScript() << OP_0 << OP_IF << dead_sig << key << OP_CHECKSIG << OP_ENDIF << OP_1};
+        BOOST_CHECK_EQUAL(Run(dead, SigVersion::TAPSCRIPT_C2, 0, alone), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(alone.shrincs, 0);
+
+        // An executed stateful check leaves less than 750; the dead branch adds nothing to its charge.
+        const CScript mixed{CScript() << stateful << key << OP_CHECKSIGVERIFY << OP_0 << OP_IF << dead_sig << key << OP_CHECKSIG << OP_ENDIF << OP_1};
+        CountingChecker exact, short_by_one;
+        BOOST_CHECK_EQUAL(Run(mixed, SigVersion::TAPSCRIPT_C2, VALIDATION_WEIGHT_SHRINCS_STATEFUL, exact), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(exact.shrincs, 1);
+        BOOST_CHECK_EQUAL(Run(mixed, SigVersion::TAPSCRIPT_C2, VALIDATION_WEIGHT_SHRINCS_STATEFUL - 1, short_by_one), SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+        BOOST_CHECK_EQUAL(short_by_one.shrincs, 0);
+    }
+}
+
+// A secp256k1 key whose x coordinate equals the field size is not looked at when the signature is
+// empty, and a non-empty signature with it reaches the check and fails the script.
+BOOST_AUTO_TEST_CASE(secp256k1_key_at_field_size)
+{
+    valtype p(32, 0xff);
+    p[27] = 0xfe;
+    p[30] = 0xfc;
+    p[31] = 0x2f;
+
+    CountingChecker empty_checker;
+    const CScript empty_sig{CScript() << valtype{} << p << OP_CHECKSIG << OP_NOT};
+    BOOST_CHECK_EQUAL(Run(empty_sig, SigVersion::TAPSCRIPT_C2, 0, empty_checker), SCRIPT_ERR_OK);
+    BOOST_CHECK_EQUAL(empty_checker.schnorr + empty_checker.shrincs + empty_checker.p521, 0);
+
+    CountingChecker control_checker;
+    const valtype sig(64, 0x00);
+    BOOST_CHECK_EQUAL(Run(CScript() << sig << p << OP_CHECKSIG, SigVersion::TAPSCRIPT_C2, VALIDATION_WEIGHT_PER_SIGOP_PASSED, control_checker), SCRIPT_ERR_SCHNORR_SIG);
+    BOOST_CHECK_EQUAL(control_checker.schnorr, 1);
+}
+
+// One leaf with a 32-, a 48- and a 66-byte key is charged the sum of the three, exactly.
+BOOST_AUTO_TEST_CASE(mixed_key_exact_weight)
+{
+    const valtype key32(32, 0x02), key48(shrincs::PUBKEY_SIZE, 0x02), key66(P521_PUBKEY_SIZE, 0x02);
+    const valtype sig32{0x01, 0x00}, sig66{0x01, 0x00};
+    struct Case {
+        valtype sig48;
+        int64_t total;
+    };
+    const Case cases[]{
+        {{0x01, 0x00}, VALIDATION_WEIGHT_PER_SIGOP_PASSED + VALIDATION_WEIGHT_SHRINCS_STATEFUL + VALIDATION_WEIGHT_P521},
+        {{SHRINCS_STATELESS_INDICATOR, 0x01}, VALIDATION_WEIGHT_PER_SIGOP_PASSED + VALIDATION_WEIGHT_SHRINCS_STATELESS + VALIDATION_WEIGHT_P521},
+    };
+    BOOST_CHECK_EQUAL(cases[0].total, 411);
+    BOOST_CHECK_EQUAL(cases[1].total, 1001);
+    for (const Case& c : cases) {
+        const CScript script{CScript() << sig32 << key32 << OP_CHECKSIGVERIFY << c.sig48 << key48 << OP_CHECKSIGVERIFY << sig66 << key66 << OP_CHECKSIG};
+        CountingChecker exact, short_by_one;
+        BOOST_CHECK_EQUAL(Run(script, SigVersion::TAPSCRIPT_C2, c.total, exact), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(exact.schnorr, 1);
+        BOOST_CHECK_EQUAL(exact.shrincs, 1);
+        BOOST_CHECK_EQUAL(exact.p521, 1);
+        BOOST_CHECK_EQUAL(Run(script, SigVersion::TAPSCRIPT_C2, c.total - 1, short_by_one), SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+        BOOST_CHECK_EQUAL(short_by_one.p521, 0);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
