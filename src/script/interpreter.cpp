@@ -470,7 +470,9 @@ namespace {
  * repeat them on the same bytes at every opcode. No opcode edits an item in place, so copies of an
  * item share it. An item above MAX_SCRIPT_ELEMENT_SIZE also keeps its truth value and its hashes, and
  * a script then reads such an item once for each, however often it repeats them. OP_EQUAL still
- * compares the bytes of two items that are not copies of each other.
+ * compares the bytes of two items that are not copies of each other. Items of equal length are
+ * read up to their first difference, whether or not they are equal, so two large items that differ
+ * only near the end cost as much to compare as two equal ones.
  */
 class SharedStackItem
 {
