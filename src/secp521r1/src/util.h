@@ -343,6 +343,10 @@ static SECP256K1_INLINE void secp256k1_int_cmov(int *r, const int *a, int flag) 
 # define SECP256K1_WIDEMUL_INT64 1
 #endif
 
+#if defined(SECP256K1_WIDEMUL_INT128) && defined(SECP256K1_WIDEMUL_INT64)
+# error "Conflicting wide-multiply backends: both SECP256K1_WIDEMUL_INT128 and SECP256K1_WIDEMUL_INT64 are defined."
+#endif
+
 #ifndef __has_builtin
 #define __has_builtin(x) 0
 #endif

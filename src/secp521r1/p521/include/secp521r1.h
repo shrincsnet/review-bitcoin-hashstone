@@ -18,6 +18,13 @@ extern "C" {
  *   copied, serialized, or backed up (see secp521r1_musig.h).
  * - All public functions are co-includable and co-linkable with libsecp256k1. */
 
+/* Mark consumer-mode processing of this header so that the implementation
+ * header (which defines SECP521R1_BUILD before including this file) can
+ * detect that it was included too early and diagnose the build order. */
+#if !defined(SECP521R1_BUILD) && !defined(SECP521R1_NO_BUILD)
+# define SECP521R1_NO_BUILD
+#endif
+
 /* Visibility and compiler attribute macros (co-includable with secp256k1.h). */
 #if !defined(SECP521R1_GNUC_PREREQ)
 # if defined(__GNUC__)&&defined(__GNUC_MINOR__)
