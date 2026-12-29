@@ -121,4 +121,51 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/**
+ * Take signed 0xc2 spends from the shared vectors and change the lock time, the sequence of the
+ * spent input, or the spent amount after signing. The signature hash commits to all three,
+ * so each altered spend must fail while the original still passes.
+ */
+BOOST_AUTO_TEST_CASE(pq_script_assets_commit_to_tx_fields)
+{
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const UniValue tests{read_json(json_tests::pq_script_assets)};
+    size_t checked{0};
+    for (const UniValue& test : tests.getValues()) {
+        const std::string comment{test["comment"].get_str()};
+        if (!test.exists("success")) continue;
+        if (comment != "c2/single: stateful signature, SIGHASH_DEFAULT" &&
+            comment != "c2/single: explicit SIGHASH_ALL (S + 1 bytes)") continue;
+        CMutableTransaction mtx;
+        SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
+        std::vector<CTxOut> prevouts;
+        for (const UniValue& p : test["prevouts"].getValues()) {
+            CTxOut txout;
+            SpanReader{ParseHex(p.get_str())} >> txout;
+            prevouts.push_back(txout);
+        }
+        BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
+        const size_t idx{static_cast<size_t>(test["index"].getInt<int64_t>())};
+        const script_verify_flags flags{ParseScriptFlags(test["flags"].get_str())};
+        const UniValue& spend{test["success"]};
+        ScriptError err;
+
+        BOOST_CHECK_MESSAGE(Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (unchanged)");
+
+        CMutableTransaction lock_time{mtx};
+        lock_time.nLockTime = 1;
+        BOOST_CHECK_MESSAGE(!Verify(spend, lock_time, prevouts, idx, flags, cache, err), comment + " (lock time changed)");
+
+        CMutableTransaction sequence{mtx};
+        sequence.vin[idx].nSequence = 1;
+        BOOST_CHECK_MESSAGE(!Verify(spend, sequence, prevouts, idx, flags, cache, err), comment + " (sequence changed)");
+
+        std::vector<CTxOut> amount{prevouts};
+        amount[idx].nValue += 1;
+        BOOST_CHECK_MESSAGE(!Verify(spend, mtx, amount, idx, flags, cache, err), comment + " (amount changed)");
+        ++checked;
+    }
+    BOOST_CHECK_EQUAL(checked, 2U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
