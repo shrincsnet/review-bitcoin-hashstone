@@ -413,7 +413,9 @@ public:
     }
 };
 
-/** Compute the BIP341 tapleaf hash from leaf version & script. */
+/** Compute the BIP341 tapleaf hash from leaf version & script.
+ *  The leaf version must be even (bit 0 clear); callers holding a control byte must mask it
+ *  with TAPROOT_LEAF_MASK first. */
 uint256 ComputeTapleafHash(uint8_t leaf_version, std::span<const unsigned char> script);
 /** Compute the BIP341 tapbranch hash from two branches.
   * Spans must be 32 bytes each. */

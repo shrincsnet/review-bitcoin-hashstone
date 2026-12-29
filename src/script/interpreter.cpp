@@ -2069,6 +2069,7 @@ static bool ExecuteWitnessScript(std::vector<valtype> stack, const CScript& exec
 
 uint256 ComputeTapleafHash(uint8_t leaf_version, std::span<const unsigned char> script)
 {
+    assert((leaf_version & ~TAPROOT_LEAF_MASK) == 0);
     return (HashWriter{HASHER_TAPLEAF} << leaf_version << CompactSizeWriter(script.size()) << script).GetSHA256();
 }
 
