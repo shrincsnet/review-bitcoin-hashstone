@@ -137,6 +137,8 @@ FUZZ_TARGET(tapscript_c2_shared_stack)
     const valtype script_bytes{provider.ConsumeRemainingBytes<unsigned char>()};
     const CScript script{script_bytes.begin(), script_bytes.end()};
 
+    // An upper bound on the alt stack size when the script ends: the number of OP_TOALTSTACK it has.
+    size_t max_alt{0};
     // An OP_SUCCESSx makes the spend valid before the script runs; EvalScript does not know that.
     {
         CScript::const_iterator pc{script.begin()};
@@ -146,6 +148,7 @@ FUZZ_TARGET(tapscript_c2_shared_stack)
                 assert(Spend(stack, script) == SCRIPT_ERR_BAD_OPCODE);
                 return;
             }
+            if (opcode == OP_TOALTSTACK) ++max_alt;
             if (IsOpSuccess(opcode)) {
                 assert(Spend(stack, script) == SCRIPT_ERR_OK);
                 return;
@@ -171,7 +174,9 @@ FUZZ_TARGET(tapscript_c2_shared_stack)
     assert(Spend(stack, script) == final_stack);
 
     // The items that the script leaves are the same ones, by size and hash.
-    if (result.size() > 100) return;
+    // The check pushes up to two items above the stack the script leaves, and the alt stack counts
+    // towards the same limit, so it only fits while that sum stays within MAX_STACK_SIZE.
+    if (result.size() + max_alt + 2 > static_cast<size_t>(MAX_STACK_SIZE)) return;
     CScript check{script};
     for (auto it = result.rbegin(); it != result.rend(); ++it) {
         check << OP_SIZE << int64_t(it->size()) << OP_EQUALVERIFY << OP_SHA256 << Sha256(*it) << OP_EQUALVERIFY;
