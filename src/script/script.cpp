@@ -410,6 +410,11 @@ bool GetScriptOp(CScriptBase::const_iterator& pc, CScriptBase::const_iterator en
     return true;
 }
 
+// Note: opcodes in these ranges make a tapscript succeed unconditionally, even
+// when the script is run with an empty stack. In particular 0x7f (127, named
+// OP_SUBSTR in the legacy opcode table) is an OP_SUCCESS opcode, so a leaf that
+// ends in 0x7f is spendable by anyone. Test vectors that need a leaf requiring
+// a real signature must end in OP_CHECKSIG (or similar), not in 0x7f.
 bool IsOpSuccess(const opcodetype& opcode)
 {
     return opcode == 80 || opcode == 98 || (opcode >= 126 && opcode <= 129) ||
