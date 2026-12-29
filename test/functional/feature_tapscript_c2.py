@@ -278,6 +278,15 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("unknownadd", CScript([OP_0, unknown, OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
             ("xonly", CScript([xpk, OP_CHECKSIG])),
             ("empty_key", CScript([b"", OP_CHECKSIG])),
+            ("empty_key_not", CScript([b"", OP_CHECKSIG, OP_NOT])),
+            # Non-empty keys of 1 to 31 bytes are unknown types, not BIP340 keys.
+            ("key1", CScript([b"\x80", OP_CHECKSIG])),
+            ("key16", CScript([b"\x02" * 16, OP_CHECKSIG])),
+            ("key31", CScript([b"\x02" * 31, OP_CHECKSIG])),
+            ("xonly_verify", CScript([xpk, OP_CHECKSIGVERIFY, OP_1])),
+            # OP_EQUAL pushes empty for unequal inputs and exactly 01 for equal ones.
+            ("equal_empty", CScript([OP_EQUAL, OP_0, OP_EQUAL])),
+            ("equal_one", CScript([OP_EQUAL, OP_1, OP_EQUAL])),
             # Moves, copies and consumption of large elements.
             ("hash", CScript([OP_SHA256, hashlib.sha256(big).digest(), OP_EQUAL])),
             ("size", CScript([OP_SIZE, LARGE, OP_EQUALVERIFY, OP_DROP, OP_1])),
@@ -324,7 +333,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(165)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -359,6 +368,11 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("single", sig(a, "single", ctx=b""), ERR_SIG, "signature with an empty context")
         self.attempt("single", sig(b, "single"), ERR_SIG, "signature by another key")
         self.attempt("empty_ok", lambda tx, sp: [b""], None, "empty signature: false, no weight")
+        # A failed non-empty check ends the script; it does not push false.
+        self.attempt("empty_ok", lambda tx, sp: [a.sign(bytes(32), counter=sf_counter)], ERR_SIG,
+                     "OP_CHECKSIG OP_NOT, wrong stateful signature of the right size")
+        self.attempt("empty_ok", lambda tx, sp: [a.sign(bytes(32), stateless=True)], ERR_SIG,
+                     "OP_CHECKSIG OP_NOT, wrong stateless signature of the right size")
 
         self.log.info("Relay: SHRINCS signatures, and the item limits of leaf versions 0xc2 and 0xc0")
         self.relay("single", sig(a, "single", counter=sf_counter), True, "stateful signature")
@@ -382,18 +396,24 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("add_num", lambda tx, sp: [b"", b"\x01" * 5], ERR_SCRIPTNUM, "OP_CHECKSIGADD with a 5-byte number")
 
         self.log.info("Keys of other sizes: as in BIP342")
-        self.attempt("unknown", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, an unknown type: any signature passes")
+        self.attempt("unknown", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, an unknown type: any non-empty signature passes")
         self.attempt("unknown_relay", lambda tx, sp: [b"\x01" * 80] + [b"\x02" * 80] * 6, None,
                      "49-byte key, an unknown type: relay rejects it", relay_error=ERR_UPGRADABLE)
         self.attempt("unknown_false", lambda tx, sp: [b""], None, "49-byte key, empty signature: false")
         self.attempt("unknownadd", lambda tx, sp: [b"\x01" * LARGE], None, "49-byte key, OP_CHECKSIGADD: adds 1")
         self.attempt("empty_key", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, empty signature: fails")
         self.attempt("empty_key", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "empty key, signature: fails")
+        # The empty key is rejected before the empty signature is considered.
+        self.attempt("empty_key_not", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "empty key, empty signature, OP_NOT: fails")
+        for leaf, size in (("key1", 1), ("key16", 16), ("key31", 31)):
+            self.attempt(leaf, lambda tx, sp: [b"\x01" * LARGE], None,
+                         f"{size}-byte key, an unknown type: any non-empty signature passes")
 
         self.log.info("The key alone selects the scheme")
         self.attempt("xonly", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "xonly", key_version=0), bytes(32))], None,
                      "32-byte key, BIP340 signature")
         self.attempt("xonly", sig(a, "xonly"), ERR_SCHNORR_SIZE, "32-byte key, SHRINCS signature")
+        self.attempt("xonly_verify", lambda tx, sp: [b""], ERR_VERIFY, "32-byte key, OP_CHECKSIGVERIFY, empty signature")
         self.attempt("single", lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "single", key_version=0), bytes(32))], ERR_SIG_SIZE,
                      "48-byte key, BIP340 signature")
 
@@ -448,6 +468,10 @@ class TapscriptC2Test(BitcoinTestFramework):
                             ("tuck", [b"\x01", big]), ("ifdup", [big])):
             self.attempt(leaf, lambda tx, sp, stack=stack: stack, None, f"{leaf} with a {LARGE}-byte element")
         self.attempt("dup", lambda tx, sp: [biggest], None, f"dup of a {MAX_ELEMENT}-byte element")
+        self.attempt("equal_empty", lambda tx, sp: [biggest, biggest[:-1]], None,
+                     "OP_EQUAL of unequal large elements pushes an empty element")
+        self.attempt("equal_one", lambda tx, sp: [biggest, biggest], None,
+                     "OP_EQUAL of equal large elements pushes exactly 01")
 
         self.log.info("Large elements: the limit and the final element")
         self.attempt("drop", lambda tx, sp: [biggest], None, f"a {MAX_ELEMENT}-byte witness element")
