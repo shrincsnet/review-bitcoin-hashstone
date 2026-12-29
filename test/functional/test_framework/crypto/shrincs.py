@@ -46,6 +46,31 @@ def zeros(n: int) -> bytes:
 def concat(array: list[bytes]) -> bytes:
   return b''.join(array)
 
+def as_byte_string(value, size: Optional[int] = None, max_size: Optional[int] = None) -> bytes:
+  """
+  Normalizes a byte-buffer parameter to `bytes` before any length check,
+  unpacking or concatenation. Accepts `bytes`, `bytearray` and C-contiguous
+  one-dimensional memory views of single-byte items; raises `TypeError` for
+  anything else, because `len()` and unpacking count items while concatenation
+  copies every underlying byte, which disagree for multi-byte or
+  multi-dimensional views. When `size` is given the length must equal it
+  exactly, and when `max_size` is given the length must not exceed it; both
+  are checked on the normalized value and raise `ValueError`.
+  """
+  if isinstance(value, (bytes, bytearray)):
+    out = bytes(value)
+  elif isinstance(value, memoryview):
+    if value.ndim != 1 or value.itemsize != 1 or not value.c_contiguous:
+      raise TypeError("expected a one-dimensional, C-contiguous memoryview of single bytes")
+    out = value.tobytes()
+  else:
+    raise TypeError("expected a byte string")
+  if size is not None and len(out) != size:
+    raise ValueError(f"expected exactly {size} bytes, got {len(out)}")
+  if max_size is not None and len(out) > max_size:
+    raise ValueError(f"expected at most {max_size} bytes, got {len(out)}")
+  return out
+
 def xor(s1: bytes, s2: bytes) -> bytes:
   """
   Requires `len(s1) == len(s2)`. Returns a byte string of the same length
