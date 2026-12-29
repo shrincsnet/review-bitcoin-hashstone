@@ -112,6 +112,9 @@ bool CachingTransactionSignatureChecker::VerifyP521Signature(std::span<const uns
 
 bool CachingTransactionSignatureChecker::VerifyShrincsSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, const uint256& sighash) const
 {
+    // Keys of other sizes can never verify; reject them here rather than tripping
+    // the size assertion when computing the cache entry.
+    if (pubkey.size() != shrincs::PUBKEY_SIZE) return false;
     uint256 entry;
     m_signature_cache.ComputeEntryShrincs(entry, sighash, sig, pubkey);
     if (m_signature_cache.Get(entry, !store)) return true;
