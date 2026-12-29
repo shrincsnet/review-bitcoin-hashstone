@@ -167,7 +167,7 @@ bool PartiallySignedTransaction::AddInput(const PSBTInput& psbtin)
 
     // Prevent duplicate inputs
     if (std::find_if(inputs.begin(), inputs.end(),
-        [psbtin](const PSBTInput& psbt) {
+        [&psbtin](const PSBTInput& psbt) {
             return psbt.prev_txid == psbtin.prev_txid && psbt.prev_out == psbtin.prev_out;
         }
     ) != inputs.end()) {
