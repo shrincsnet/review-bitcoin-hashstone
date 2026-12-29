@@ -47,6 +47,7 @@ static void p521_gej_verify(const p521_gej *a) {
     P521_FE_VERIFY_MAGNITUDE(&a->y, P521_GEJ_Y_MAGNITUDE_MAX);
     P521_FE_VERIFY_MAGNITUDE(&a->z, P521_GEJ_Z_MAGNITUDE_MAX);
     VERIFY_CHECK(a->infinity == 0 || a->infinity == 1);
+    VERIFY_CHECK(a->infinity || !p521_fe_normalizes_to_zero_var(&a->z));
 }
 #endif
 
@@ -825,6 +826,7 @@ SECP256K1_INLINE static void p521_gej_impl_add_ge_incomplete(p521_gej *r, const 
     p521_fe_mul(&s2, &s2, &a->z);
     p521_fe_sub(&h, &u2, &a->x, P521_GEJ_X_MAGNITUDE_MAX);
     p521_fe_sub(&rr, &s2, &a->y, P521_GEJ_Y_MAGNITUDE_MAX);
+    VERIFY_CHECK(!p521_fe_normalizes_to_zero_var(&h));
     r->infinity = 0;
     p521_fe_normalize_weak(&h);
     p521_fe_normalize_weak(&rr);

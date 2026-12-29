@@ -767,7 +767,8 @@ int secp521r1_ec_pubkey_tweak_mul(const secp521r1_context *ctx, secp521r1_pubkey
         memset(pubkey, 0, sizeof(*pubkey));
         return 0;
     }
-    memset(pubkey, 0, sizeof(*pubkey));
+    /* Do not clear pubkey here: tweak66 may overlap it and must be read first.
+     * The output is fully written (or zeroed) below. */
     /* Branch-free in tweak66: substitute factor = 1 on zero/overflow so
      * p521_ecmult_const_blinded always runs on a valid non-zero scalar, then
      * conditionally zero the serialized output via volatile-guarded memczero. */
