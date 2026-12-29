@@ -58,12 +58,26 @@ def point_mul(p: Point, k: int) -> Point:
     return r
 
 
+def _as_bytes(b) -> bytes:
+    """Return b as plain bytes.
+
+    Accepts bytes, bytearray and one-dimensional single-byte memoryviews.
+    Other memoryviews (wide items or several dimensions) make len() disagree
+    with the number of bytes that get hashed or decoded, so they are rejected.
+    """
+    if isinstance(b, (bytes, bytearray)):
+        return bytes(b)
+    if isinstance(b, memoryview) and b.ndim == 1 and b.itemsize == 1:
+        return b.tobytes()
+    raise ValueError("expected bytes, bytearray or a one-dimensional byte memoryview")
+
+
 def bytes_from_int(x: int) -> bytes:
     return x.to_bytes(SIZE, "big")
 
 
 def int_from_bytes(b: bytes) -> int:
-    return int.from_bytes(b, "big")
+    return int.from_bytes(_as_bytes(b), "big")
 
 
 def encode_point(p: Point) -> bytes:
@@ -78,6 +92,7 @@ def encode_point(p: Point) -> bytes:
 
 def decode_point(b: bytes) -> Point:
     """Decode a packed66 point. Returns None for any invalid encoding."""
+    b = _as_bytes(b)
     if len(b) != SIZE or b[0] & 0x7E:
         return None
     parity = b[0] >> 7
@@ -96,6 +111,7 @@ def decode_point(b: bytes) -> Point:
 
 
 def frame(data: bytes) -> bytes:
+    data = _as_bytes(data)
     return len(data).to_bytes(8, "big") + data
 
 
@@ -117,6 +133,7 @@ def challenge(r: bytes, pk: bytes, msg: bytes) -> int:
 
 
 def pubkey_gen(seckey: bytes) -> bytes:
+    seckey = _as_bytes(seckey)
     d = int_from_bytes(seckey)
     if len(seckey) != SIZE or not 1 <= d < N:
         raise ValueError("secret key must be 66 bytes, an integer in 1..n-1")
@@ -124,6 +141,9 @@ def pubkey_gen(seckey: bytes) -> bytes:
 
 
 def sign(msg: bytes, seckey: bytes, aux_rand: bytes = bytes(32)) -> bytes:
+    msg = _as_bytes(msg)
+    seckey = _as_bytes(seckey)
+    aux_rand = _as_bytes(aux_rand)
     if len(aux_rand) != 32:
         raise ValueError("aux_rand must be 32 bytes")
     d = int_from_bytes(seckey)
@@ -141,6 +161,9 @@ def sign(msg: bytes, seckey: bytes, aux_rand: bytes = bytes(32)) -> bytes:
 
 
 def verify(msg: bytes, pubkey: bytes, sig: bytes) -> bool:
+    msg = _as_bytes(msg)
+    pubkey = _as_bytes(pubkey)
+    sig = _as_bytes(sig)
     if len(pubkey) != SIZE or len(sig) != 2 * SIZE:
         return False
     pk = decode_point(pubkey)
