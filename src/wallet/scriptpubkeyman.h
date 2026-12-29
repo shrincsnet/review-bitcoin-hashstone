@@ -396,6 +396,9 @@ public:
     bool HasWalletDescriptor(const WalletDescriptor& desc) const;
     util::Result<void> UpdateWalletDescriptor(WalletDescriptor& descriptor, const FlatSigningProvider& provider);
     bool CanUpdateToWalletDescriptor(const WalletDescriptor& descriptor, std::string& error);
+    //! Persist the current wallet descriptor state (including next_index and range_end).
+    //! Note: failures are not currently reported to callers, so in-memory state can diverge from
+    //! what is on disk. Callers that mutate the index or range must not assume the write succeeded.
     void WriteDescriptor();
 
     WalletDescriptor GetWalletDescriptor() const EXCLUSIVE_LOCKS_REQUIRED(cs_desc_man);
