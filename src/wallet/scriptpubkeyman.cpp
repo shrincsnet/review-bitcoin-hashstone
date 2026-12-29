@@ -1623,8 +1623,15 @@ void DescriptorScriptPubKeyMan::UpgradeDescriptorCache()
     }
 
     // Cache the last hardened xpubs
-    DescriptorCache diff = m_wallet_descriptor.cache.MergeAndDiff(temp_cache);
-    if (!WalletBatch(m_storage.GetDatabase()).WriteDescriptorCacheItems(GetID(), diff)) {
+    // Merge into a copy so the live cache is untouched if the DB write fails
+    DescriptorCache merged_cache{m_wallet_descriptor.cache};
+    DescriptorCache diff = merged_cache.MergeAndDiff(temp_cache);
+    const bool cache_written{WalletBatch(m_storage.GetDatabase()).WriteDescriptorCacheItems(GetID(), diff)};
+    if (cache_written) {
+        // Only update the in-memory cache once the diff has been persisted
+        m_wallet_descriptor.cache = std::move(merged_cache);
+    }
+    if (!cache_written) {
         throw std::runtime_error(std::string(__func__) + ": writing cache items failed");
     }
 }
