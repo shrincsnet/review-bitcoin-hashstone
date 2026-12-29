@@ -7,6 +7,7 @@
 #include <psbt.h>
 #include <script/descriptor.h>
 #include <script/script.h>
+#include <script/sign.h>
 #include <script/signingprovider.h>
 #include <script/solver.h>
 #include <test/util/common.h>
@@ -414,6 +415,20 @@ BOOST_AUTO_TEST_CASE(psbt_merge_modifiable)
     BOOST_CHECK(psbt1.Merge(psbt2));
     BOOST_REQUIRE(psbt1.m_tx_modifiable.has_value());
     BOOST_CHECK(psbt1.m_tx_modifiable->test(INPUTS_MODIFIABLE) && psbt1.m_tx_modifiable->test(OUTPUTS_MODIFIABLE));
+}
+
+BOOST_AUTO_TEST_CASE(produce_signature_marks_p2mr_as_witness)
+{
+    // A witness v2 output with a 32-byte program is a P2MR output. Even when it cannot
+    // be signed, ProduceSignature must flag it as a witness spend, like it does for Taproot,
+    // so that PSBT signing treats the UTXO data as witness data.
+    const CScript p2mr_script{CScript{} << OP_2 << std::vector<unsigned char>(32, 0x42)};
+
+    FlatSigningProvider provider;
+    SignatureData sigdata;
+    sigdata.witness = false;
+    ProduceSignature(provider, DUMMY_SIGNATURE_CREATOR, p2mr_script, sigdata);
+    BOOST_CHECK(sigdata.witness);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
