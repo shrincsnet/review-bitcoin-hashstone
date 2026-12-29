@@ -15,6 +15,7 @@ apply to, so the mempool applies them once the tip is at H - 1.
 - From a tip at H - 1, valid spends relay and invalid ones are refused.
 """
 
+from test_framework.authproxy import JSONRPCException
 from test_framework.messages import (
     COutPoint,
     CTransaction,
@@ -64,19 +65,40 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
         assert_equal((info["type"], info["height"]), ("buried", height))
         return info["active"]
 
-    def spend(self, utxo, name):
-        """A spend of one of the funded outputs by the leaf name."""
+    def spend(self, utxo, name, *, value=AMOUNT, script_pubkey=None):
+        """A spend of one of the funded outputs by the leaf name.
+
+        value is the amount of the output being spent. The spend pays to the
+        wallet unless script_pubkey is given.
+        """
         version, script, _ = LEAVES[name]
         tx = CTransaction()
         tx.version = 2
         tx.vin = [CTxIn(utxo)]
-        tx.vout = [CTxOut(AMOUNT - FEE, self.wallet.get_output_script())]
+        tx.vout = [CTxOut(value - FEE, self.wallet.get_output_script() if script_pubkey is None else script_pubkey)]
         tx.wit.vtxinwit = [CTxInWitness()]
         tx.wit.vtxinwit[0].scriptWitness.stack = [bytes(script), bytes([version | 1]) + self.branches[name]]
         return tx
 
     def accept(self, utxo, name):
         return self.nodes[0].testmempoolaccept([self.spend(utxo, name).serialize().hex()])[0]
+
+    def package(self, utxo, spk):
+        """A parent that spends a P2MR output through a 0xc0 leaf, and its child that spends the parent through a 0xc2 leaf."""
+        parent = self.spend(utxo, "c0_true", script_pubkey=spk)
+        parent_hex = parent.serialize().hex()
+        parent_txid = self.nodes[0].decoderawtransaction(parent_hex)["txid"]
+        child = self.spend(COutPoint(int(parent_txid, 16), 0), "c2_true", value=AMOUNT - FEE)
+        return [parent_hex, child.serialize().hex()]
+
+    def assert_package_rejected(self, package):
+        try:
+            res = self.nodes[0].submitpackage(package)
+        except JSONRPCException:
+            pass
+        else:
+            assert res["package_msg"] != "success", res
+        assert_equal(self.nodes[0].getrawmempool(), [])
 
     def run_test(self):
         node = self.nodes[0]
@@ -101,6 +123,10 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
             res = self.accept(utxos[0], name)
             assert not res["allowed"] and ERR_WITNESS_VERSION in res["reject-reason"], (name, res)
 
+        self.log.info("Before activation, default policy refuses a package of a P2MR spend and a 0xc2 spend")
+        package = self.package(utxos[3], spk)
+        self.assert_package_rejected(package)
+
         self.log.info("Before activation, a node that accepts non-standard transactions refuses what activation makes invalid")
         assert not self.restart(height, nonstandard=True)
         for name, (_, _, valid) in LEAVES.items():
@@ -111,10 +137,12 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
                 assert not res["allowed"] and ERR_EVAL_FALSE in res["reject-reason"], (name, res)
         # A valid spend enters the mempool and is mined before activation.
         early = self.spend(utxos[0], "c2_true")
-        node.sendrawtransaction(early.serialize().hex())
-        self.generate(node, 1)
+        early_txid = node.sendrawtransaction(early.serialize().hex())
+        early_block = node.getblock(self.generate(node, 1)[0])
         assert_equal(node.getrawmempool(), [])
         assert_equal(node.getblockcount(), height - 3)
+        assert_equal(early_block["height"], height - 3)
+        assert early_txid in early_block["tx"]
 
         self.log.info("With the tip at H - 2 nothing has changed")
         assert not self.restart(height, nonstandard=False)
@@ -123,10 +151,15 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
         res = self.accept(utxos[1], "c2_true")
         assert not res["allowed"] and ERR_WITNESS_VERSION in res["reject-reason"], res
 
+        self.assert_package_rejected(package)
+
         self.log.info("With the tip at H - 1 the mempool applies the rules")
         self.generate(node, 1)
         assert_equal(node.getblockcount(), height - 1)
         assert node.getdeploymentinfo()["deployments"]["hashstone"]["active"]
+        # No restart since the H - 2 check: the node still has default policy.
+        res = self.accept(utxos[1], "c2_true")
+        assert res["allowed"], res
         for nonstandard in [False, True]:
             self.restart(height, nonstandard=nonstandard)
             for name, (_, _, valid) in LEAVES.items():
@@ -136,12 +169,19 @@ class MempoolHashstoneActivationTest(BitcoinTestFramework):
                 else:
                     assert not res["allowed"] and ERR_EVAL_FALSE in res["reject-reason"], (name, nonstandard, res)
 
+        self.log.info("With the tip at H - 1 a package of a P2MR spend and a 0xc2 spend is accepted")
+        self.restart(height, nonstandard=False)
+        res = node.submitpackage(package)
+        assert_equal(res["package_msg"], "success")
+        package_txids = node.getrawmempool()
+        assert_equal(len(package_txids), 2)
+
         self.log.info("Block H contains valid spends of both leaf versions")
         txids = [node.sendrawtransaction(self.spend(utxos[1], "c2_true").serialize().hex()),
                  node.sendrawtransaction(self.spend(utxos[2], "c0_true").serialize().hex())]
         block = node.getblock(self.generate(node, 1)[0])
         assert_equal(block["height"], height)
-        assert all(txid in block["tx"] for txid in txids)
+        assert all(txid in block["tx"] for txid in txids + package_txids)
         assert_equal(node.getrawmempool(), [])
 
 
