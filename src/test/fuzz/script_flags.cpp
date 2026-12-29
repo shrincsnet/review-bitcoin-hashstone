@@ -63,15 +63,16 @@ FUZZ_TARGET(script_flags)
             assert(ret == (serror == SCRIPT_ERR_OK));
 
             // Verify that removing flags from a passing test or adding flags to a failing test does not change the result
+            script_verify_flags fuzzed_verify_flags = verify_flags;
             if (ret) {
-                verify_flags &= ~fuzzed_flags;
+                fuzzed_verify_flags &= ~fuzzed_flags;
             } else {
-                verify_flags |= fuzzed_flags;
+                fuzzed_verify_flags |= fuzzed_flags;
             }
-            if (!IsValidFlagCombination(verify_flags)) return;
+            if (!IsValidFlagCombination(fuzzed_verify_flags)) continue;
 
             ScriptError serror_fuzzed;
-            const bool ret_fuzzed = VerifyScript(tx.vin.at(i).scriptSig, prevout.scriptPubKey, &tx.vin.at(i).scriptWitness, verify_flags, checker, &serror_fuzzed);
+            const bool ret_fuzzed = VerifyScript(tx.vin.at(i).scriptSig, prevout.scriptPubKey, &tx.vin.at(i).scriptWitness, fuzzed_verify_flags, checker, &serror_fuzzed);
             assert(ret_fuzzed == (serror_fuzzed == SCRIPT_ERR_OK));
 
             assert(ret_fuzzed == ret);
