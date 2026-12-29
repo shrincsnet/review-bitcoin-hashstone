@@ -477,9 +477,13 @@ def main():
     logging.basicConfig(format='%(message)s', level=logging_level)
 
     # Create base test directory
-    tmpdir = "%s/test_runner_₿_🏃_%s" % (args.tmpdirprefix, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
-
-    os.makedirs(tmpdir)
+    # Keep a readable timestamp in the name, but let mkdtemp add a unique suffix so
+    # runs started within the same second never collide.
+    os.makedirs(args.tmpdirprefix, exist_ok=True)
+    tmpdir = tempfile.mkdtemp(
+        prefix="test_runner_₿_🏃_%s_" % datetime.datetime.now().strftime("%Y%m%d_%H%M%S"),
+        dir=args.tmpdirprefix,
+    )
 
     logging.debug("Temporary test directory at %s" % tmpdir)
 
@@ -703,9 +707,15 @@ def run_tests(*, test_list, build_dir, tmpdir, jobs=1, enable_coverage=False, ar
                     break
 
                 if "[Errno 28] No space left on device" in stdout:
-                    sys.exit(f"Early exiting after test failure due to insufficient free space in {tmpdir}\n"
-                             f"Test execution data left in {tmpdir}.\n"
-                             f"Additional storage is needed to execute testing.")
+                    enospc_msg = (f"Early exiting after test failure due to insufficient free space in {tmpdir}\n"
+                                  f"Test execution data left in {tmpdir}.\n"
+                                  f"Additional storage is needed to execute testing.")
+                    if not os.getenv("CI_FAILFAST_TEST_LEAVE_DANGLING") and len(job_queue.jobs):
+                        # Other tests are still running. Report the problem, then stop
+                        # the whole process group so no child process is left behind.
+                        print(enospc_msg, file=sys.stderr, flush=True)
+                        os.killpg(os.getpgid(0), signal.SIGKILL)
+                    sys.exit(enospc_msg)
 
     runtime = int(time.monotonic() - start_time)
     print_results(test_results, max_len_name, runtime)
@@ -756,7 +766,7 @@ def print_results(test_results, max_len_name, runtime):
 
 
 def write_results(test_results, filepath, total_runtime):
-    with open(filepath, mode="w") as results_file:
+    with open(filepath, mode="w", newline="") as results_file:
         results_writer = csv.writer(results_file)
         results_writer.writerow(['test', 'status', 'duration(seconds)'])
         all_passed = True
