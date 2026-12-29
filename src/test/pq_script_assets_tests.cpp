@@ -2,7 +2,11 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <key.h>
 #include <primitives/transaction.h>
+#include <pubkey.h>
+#include <test/util/setup_common.h>
+#include <uint256.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
@@ -118,6 +122,66 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
                 BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (superset of flags)");
             }
         }
+    }
+}
+
+/**
+ * The key length alone picks the signature scheme. A signature sized for the other scheme must fail
+ * the size check of the key's scheme, whatever its content (the size is checked before verification).
+ */
+BOOST_FIXTURE_TEST_CASE(pq_script_cross_key_type_sizes, BasicTestingSetup)
+{
+    struct Case {
+        size_t key_size;
+        size_t sig_size;
+        const char* error;
+    };
+    const Case cases[]{
+        {48, 132, "Invalid SHRINCS signature size"},
+        {48, 133, "Invalid SHRINCS signature size"},
+        {66, 548, "Invalid P-521 signature size"},
+        {66, 5777, "Invalid P-521 signature size"},
+    };
+    constexpr script_verify_flags flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT |
+                                        SCRIPT_VERIFY_TAPSCRIPT_C2};
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+
+    CKey seckey;
+    seckey.MakeNewKey(/*fCompressed=*/true);
+    const XOnlyPubKey internal{seckey.GetPubKey()};
+
+    for (const Case& c : cases) {
+        const std::vector<unsigned char> key(c.key_size, 0x02);
+        const CScript leaf_script{CScript() << key << OP_CHECKSIG};
+        const uint256 leaf_hash{ComputeTapleafHash(0xc2, leaf_script)};
+        const auto tweaked{internal.CreateTapTweak(&leaf_hash)};
+        BOOST_REQUIRE(tweaked.has_value());
+        const XOnlyPubKey& output_key{tweaked->first};
+        const bool parity{tweaked->second};
+
+        std::vector<unsigned char> control{static_cast<unsigned char>(0xc2 | (parity ? 1 : 0))};
+        control.insert(control.end(), internal.begin(), internal.end());
+
+        const CScript spk{CScript() << OP_1 << ToByteVector(output_key)};
+        const std::vector<CTxOut> prevouts{CTxOut{100000, spk}};
+
+        CMutableTransaction mtx;
+        mtx.version = 2;
+        mtx.vin.resize(1);
+        mtx.vout.emplace_back(90000, CScript{});
+
+        UniValue wit{UniValue::VARR};
+        wit.push_back(HexStr(std::vector<unsigned char>(c.sig_size, 0x01)));
+        wit.push_back(HexStr(std::vector<unsigned char>(leaf_script.begin(), leaf_script.end())));
+        wit.push_back(HexStr(control));
+        UniValue spend{UniValue::VOBJ};
+        spend.pushKV("scriptSig", "");
+        spend.pushKV("witness", wit);
+
+        const std::string what{"key " + std::to_string(c.key_size) + " sig " + std::to_string(c.sig_size)};
+        ScriptError err{SCRIPT_ERR_OK};
+        BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, 0, flags, cache, err), what);
+        BOOST_CHECK_MESSAGE(std::string{ScriptErrorString(err)} == c.error, what + ": " + ScriptErrorString(err));
     }
 }
 
