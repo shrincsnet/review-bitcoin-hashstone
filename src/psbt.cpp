@@ -693,14 +693,6 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     if (input.sighash_type && input.sighash_type != sighash) {
         return util::Unexpected{PSBTError::SIGHASH_MISMATCH};
     }
-    // Set the PSBT sighash field when sighash is not DEFAULT or ALL
-    // DEFAULT is allowed for non-taproot inputs since DEFAULT may be passed for them (e.g. the psbt being signed also has taproot inputs)
-    // Note that signing already aliases DEFAULT to ALL for non-taproot inputs.
-    if (utxo.scriptPubKey.IsPayToTaproot() ? sighash != SIGHASH_DEFAULT :
-                                            (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
-        input.sighash_type = sighash;
-    }
-
     // Check all existing signatures use the sighash type
     if (sighash == SIGHASH_DEFAULT) {
         if (!input.m_tap_key_sig.empty() && input.m_tap_key_sig.size() != 64) {
@@ -734,6 +726,16 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
 
     // If we are not finalizing, set sigdata.complete to false to not set the scriptWitness
     if (!options.finalize && sigdata.complete) sigdata.complete = false;
+
+    // Set the PSBT sighash field when sighash is not DEFAULT or ALL.
+    // This is done only after all checks above have passed so that a failed call
+    // does not leave the input modified.
+    // DEFAULT is allowed for non-taproot inputs since DEFAULT may be passed for them (e.g. the psbt being signed also has taproot inputs)
+    // Note that signing already aliases DEFAULT to ALL for non-taproot inputs.
+    if (utxo.scriptPubKey.IsPayToTaproot() ? sighash != SIGHASH_DEFAULT :
+                                            (sighash != SIGHASH_DEFAULT && sighash != SIGHASH_ALL)) {
+        input.sighash_type = sighash;
+    }
 
     input.FromSignatureData(sigdata);
 
