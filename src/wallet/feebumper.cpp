@@ -6,6 +6,7 @@
 
 #include <coins.h>
 #include <common/system.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <interfaces/chain.h>
 #include <policy/policy.h>
@@ -91,11 +92,17 @@ static feebumper::Result CheckFeeRate(const CWallet& wallet, const CMutableTrans
     CFeeRate incrementalRelayFee = wallet.chain().relayIncrementalFee();
 
     // Min total fee is old fee + relay fee
-    CAmount minTotalFee = old_fee + incrementalRelayFee.GetFee(maxTxSize);
+    // The mempool charges the incremental relay fee on the sigop-adjusted size
+    // of the replacement, so do the same here. Only legacy sigops (e.g. bare
+    // multisig outputs) can be counted without knowing the spent outputs.
+    const int64_t replacement_sigop_cost = int64_t{GetLegacySigOpCount(CTransaction(mtx))} * WITNESS_SCALE_FACTOR;
+    const int64_t incremental_fee_size = GetVirtualTransactionSize(maxTxSize * WITNESS_SCALE_FACTOR, replacement_sigop_cost, DEFAULT_BYTES_PER_SIGOP);
+    const CAmount incremental_fee = incrementalRelayFee.GetFee(incremental_fee_size);
+    CAmount minTotalFee = old_fee + incremental_fee;
 
     if (new_total_fee < minTotalFee) {
         errors.push_back(Untranslated(strprintf("Insufficient total fee %s, must be at least %s (oldFee %s + incrementalFee %s)",
-            FormatMoney(new_total_fee), FormatMoney(minTotalFee), FormatMoney(old_fee), FormatMoney(incrementalRelayFee.GetFee(maxTxSize)))));
+            FormatMoney(new_total_fee), FormatMoney(minTotalFee), FormatMoney(old_fee), FormatMoney(incremental_fee))));
         return feebumper::Result::INVALID_PARAMETER;
     }
 
