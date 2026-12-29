@@ -21,7 +21,9 @@ class CCoinsViewCache;
 class CFeeRate;
 class CScript;
 
-/** Default for -blockmaxweight, which controls the range of block weights the mining code will create **/
+/** Default for -blockmaxweight, which controls the range of block weights the mining code will create.
+ *  When neither the caller nor the node configuration sets it, the limit is
+ *  MAX_BLOCK_WEIGHT, i.e. 4,000,000 weight units. **/
 inline constexpr unsigned int DEFAULT_BLOCK_MAX_WEIGHT{MAX_BLOCK_WEIGHT};
 /** Default for -blockreservedweight **/
 inline constexpr unsigned int DEFAULT_BLOCK_RESERVED_WEIGHT{8000};
