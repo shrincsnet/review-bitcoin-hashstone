@@ -112,6 +112,24 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
         compressed.push_back(v.pubkey[0] & 0x01);
         compressed.insert(compressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
         BOOST_CHECK(!P521Verify(v.sig, compressed, msg));
+        // Keys of other lengths are not P-521 tapscript keys, whatever their content.
+        for (const size_t len : {size_t{0}, size_t{1}, size_t{64}, size_t{65}, size_t{67}}) {
+            auto resized{v.pubkey};
+            resized.resize(len);
+            BOOST_CHECK_MESSAGE(!P521Verify(v.sig, resized, msg), v.comment << ", key of " << len << " bytes");
+        }
+        // The uncompressed and hybrid 133-byte SEC1 encodings of the same key, which the
+        // library's parser takes, are not P-521 tapscript keys either.
+        secp521r1_pubkey parsed;
+        BOOST_REQUIRE(secp521r1_ec_pubkey_parse(secp521r1_context_static, &parsed, v.pubkey.data(), v.pubkey.size()));
+        std::vector<unsigned char> uncompressed(133);
+        size_t uncompressed_len{uncompressed.size()};
+        BOOST_REQUIRE(secp521r1_ec_pubkey_serialize(secp521r1_context_static, uncompressed.data(), &uncompressed_len, &parsed, SECP521R1_EC_UNCOMPRESSED));
+        BOOST_REQUIRE_EQUAL(uncompressed_len, 133U);
+        BOOST_CHECK(!P521Verify(v.sig, uncompressed, msg));
+        auto hybrid{uncompressed};
+        hybrid[0] = (uncompressed.back() & 1) ? 0x07 : 0x06;
+        BOOST_CHECK(!P521Verify(v.sig, hybrid, msg));
     }
     BOOST_CHECK_EQUAL(msg32, 16U);
     BOOST_CHECK_EQUAL(valid, 2U);
