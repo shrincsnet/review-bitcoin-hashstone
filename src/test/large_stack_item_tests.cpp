@@ -205,4 +205,32 @@ BOOST_AUTO_TEST_CASE(random_scripts)
     BOOST_CHECK_GT(seen.size(), 8U);
 }
 
+BOOST_AUTO_TEST_CASE(stack_moves_reorder_zero_items)
+{
+    // A large item of zeros is false. If a stack move were skipped, the drops after it
+    // would leave this item and the spend would fail.
+    const valtype zeros(600, 0);
+    const auto item{[](unsigned char b) { return valtype{b}; }};
+    const auto check{[&](const std::vector<valtype>& stack, const CScript& moved, const CScript& skipped) {
+        BOOST_CHECK_EQUAL(Spend(stack, moved), SCRIPT_ERR_OK);
+        BOOST_CHECK_EQUAL(Spend(stack, skipped), SCRIPT_ERR_EVAL_FALSE);
+    }};
+
+    check({zeros, item(1)},
+          CScript() << OP_SWAP << OP_DROP,
+          CScript() << OP_DROP);
+    check({zeros, item(1), item(2)},
+          CScript() << OP_ROT << OP_DROP << OP_DROP,
+          CScript() << OP_DROP << OP_DROP);
+    check({zeros, item(1), item(2)},
+          CScript() << 2 << OP_ROLL << OP_DROP << OP_DROP,
+          CScript() << OP_DROP << OP_DROP);
+    check({zeros, item(2), item(1), item(3)},
+          CScript() << OP_2SWAP << OP_2DROP << OP_DROP,
+          CScript() << OP_2DROP << OP_DROP);
+    check({zeros, item(2), item(1), item(3), item(4), item(5)},
+          CScript() << OP_2ROT << OP_2DROP << OP_2DROP << OP_DROP,
+          CScript() << OP_2DROP << OP_2DROP << OP_DROP);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
