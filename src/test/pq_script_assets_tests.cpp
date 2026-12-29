@@ -121,4 +121,27 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/**
+ * A witness v2 program wrapped in P2SH is not a P2MR spend: the P2MR rules only apply to a bare
+ * witness program. None of the shared vectors has a P2SH prevout, so cover that here.
+ */
+BOOST_AUTO_TEST_CASE(p2sh_wrapped_witness_v2)
+{
+    const CScript redeem{CScript() << OP_2 << std::vector<unsigned char>(32, 0x42)};
+    const CScript script_sig{CScript() << std::vector<unsigned char>(redeem.begin(), redeem.end())};
+    const CScript script_pub_key{CScript() << OP_HASH160 << ToByteVector(CScriptID(redeem)) << OP_EQUAL};
+    const CScriptWitness witness;
+    const BaseSignatureChecker checker;
+
+    ScriptError err{SCRIPT_ERR_UNKNOWN_ERROR};
+    // All deployments active: the wrapped program is still an unknown witness program, so it succeeds.
+    BOOST_CHECK_MESSAGE(VerifyScript(script_sig, script_pub_key, &witness, VARIED, checker, &err), ScriptErrorString(err));
+    // Without the P2MR and TAPSCRIPT_C2 deployments it succeeds too.
+    const script_verify_flags older{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT};
+    BOOST_CHECK_MESSAGE(VerifyScript(script_sig, script_pub_key, &witness, older, checker, &err), ScriptErrorString(err));
+    // Relay policy that discourages unknown witness programs refuses it.
+    BOOST_CHECK(!VerifyScript(script_sig, script_pub_key, &witness, VARIED | SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM, checker, &err));
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
