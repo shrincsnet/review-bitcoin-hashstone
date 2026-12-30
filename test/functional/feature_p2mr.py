@@ -242,9 +242,10 @@ class P2MRTest(BitcoinTestFramework):
                      control=deep.control("deep") + bytes(32))
 
         self.log.info("Witness stacks too small for a script path, and an empty control block")
-        utxos = self.fund(tree, 4)
+        utxos = self.fund(tree, 5)
         for stack, err, msg in (([], ERR_WITNESS_EMPTY, "no elements"),
                                 ([tree.control("future")], ERR_MISMATCH, "one element"),
+                                ([bytes([ANNEX_TAG])], ERR_MISMATCH, "one element, a lone annex tag byte"),
                                 ([tree.control("future"), bytes([ANNEX_TAG])], ERR_MISMATCH, "two elements, the last an annex"),
                                 ([bytes(tree.leaves["future"][1]), b""], ERR_CONTROL_SIZE, "an empty control block")):
             tx, spent = self.spend(next(utxos))

@@ -5,6 +5,7 @@
 #include <script/p521.h>
 
 #include <primitives/transaction.h>
+#include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/sigcache.h>
 #include <secp521r1.h>
@@ -156,6 +157,43 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache)
         BOOST_CHECK(reading.VerifyP521Signature(bad_sig, v.pubkey, sighash));
     }
     BOOST_CHECK_EQUAL(checked, 2U);
+}
+
+BOOST_AUTO_TEST_CASE(schnorr_signature_cache_entry)
+{
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const auto entry{[&](const uint256& hash, const std::vector<unsigned char>& sig, const std::vector<unsigned char>& key) {
+        uint256 e;
+        cache.ComputeEntrySchnorr(e, hash, sig, XOnlyPubKey{std::span<const unsigned char>{key}});
+        return e;
+    }};
+
+    const uint256 sighash{uint256::ONE};
+    const std::vector<unsigned char> key(32, 0x42);
+    const std::vector<unsigned char> sig(64, 0x17);
+
+    uint256 other_hash{sighash};
+    other_hash.begin()[0] ^= 1;
+    auto other_key{key};
+    other_key[0] ^= 1;
+    auto other_sig{sig};
+    other_sig[0] ^= 1;
+
+    const uint256 base{entry(sighash, sig, key)};
+    // The entry is deterministic and depends on each of its three inputs.
+    BOOST_CHECK(entry(sighash, sig, key) == base);
+    BOOST_CHECK(entry(other_hash, sig, key) != base);
+    BOOST_CHECK(entry(sighash, sig, other_key) != base);
+    BOOST_CHECK(entry(sighash, other_sig, key) != base);
+
+    // Nothing is cached until the entry is set.
+    BOOST_CHECK(!cache.Get(base, /*erase=*/false));
+    cache.Set(base);
+    BOOST_CHECK(cache.Get(base, /*erase=*/false));
+    // A change to any one input misses.
+    BOOST_CHECK(!cache.Get(entry(other_hash, sig, key), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, sig, other_key), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, other_sig, key), /*erase=*/false));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
