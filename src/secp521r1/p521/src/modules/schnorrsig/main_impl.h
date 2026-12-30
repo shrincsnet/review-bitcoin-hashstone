@@ -41,7 +41,8 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
     ARG_CHECK(keypair != NULL);
 
     if (!secp521r1_keypair_load(ctx, &sk, &pk, keypair)) {
-        memset(sig132, 0, 132);
+        /* 0x00^66 is a valid packed66 point; use unparseable 0xFF bytes. */
+        memset(sig132, 0xff, 132);
         return 0;
     }
 
@@ -83,7 +84,7 @@ int secp521r1_schnorrsig_sign(const secp521r1_context *ctx, unsigned char *sig13
         }
     }
     if (!ret) {
-        memset(sig132, 0, 132);
+        memset(sig132, 0xff, 132);
     }
 
     p521_scalar_clear(&sk);
@@ -147,7 +148,7 @@ int secp521r1_adaptor_presign(const secp521r1_context *ctx, unsigned char *presi
 
     if (!secp521r1_keypair_load(ctx, &sk, &pk, keypair) ||
         !secp521r1_pubkey_load(ctx, &T, adaptor_point)) {
-        memset(presig132, 0, 132);
+        memset(presig132, 0xff, 132);
         p521_scalar_clear(&sk);
         return 0;
     }
@@ -199,7 +200,7 @@ int secp521r1_adaptor_presign(const secp521r1_context *ctx, unsigned char *presi
         }
     }
     if (!ret) {
-        memset(presig132, 0, 132);
+        memset(presig132, 0xff, 132);
     }
 
     p521_scalar_clear(&sk);
@@ -273,7 +274,7 @@ int secp521r1_adaptor_adapt(const secp521r1_context *ctx, unsigned char *sig132,
     /* Validate public nonce commitment R as a well-formed packed66 point
      * (runs variable-time sqrt on public R), matching preverify/verify. */
     if (!p521_eckey_pubkey_parse_packed(&R, presig132)) {
-        memset(sig132, 0, 132);
+        memset(sig132, 0xff, 132);
         return 0;
     }
     p521_ge_clear(&R);
@@ -284,7 +285,14 @@ int secp521r1_adaptor_adapt(const secp521r1_context *ctx, unsigned char *sig132,
 
     memmove(sig132, presig132, 66);
     p521_scalar_get_b66(sig132 + 66, &s);
-    secp256k1_memczero(sig132, 132, !valid);
+    {
+        /* Branch-free: on failure set every byte to 0xFF so R never parses. */
+        size_t fill_i;
+        unsigned char fill_mask = (unsigned char)(0U - (unsigned int)(!valid));
+        for (fill_i = 0; fill_i < 132; fill_i++) {
+            sig132[fill_i] |= fill_mask;
+        }
+    }
 
     p521_scalar_clear(&z);
     p521_scalar_clear(&t);
