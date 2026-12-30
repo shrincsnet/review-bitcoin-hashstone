@@ -340,6 +340,12 @@ enum class MissingDataBehavior
     FAIL,         //!< Just act as if the signature was invalid
 };
 
+/** Compute the BIP341/BIP342 signature hash.
+ *
+ * For leaf version 0xc2 (SigVersion::TAPSCRIPT_C2) the key version of the key being checked is
+ * committed to by the hash. Callers for that leaf version must pass key_version explicitly,
+ * matching the key type (the default of 0 is only correct for 32-byte Schnorr keys). Passing the
+ * default for a 48-byte or 66-byte key yields the hash meant for a 32-byte key. */
 template<typename T>
 bool SignatureHashSchnorr(uint256& hash_out, ScriptExecutionData& execdata, const T& tx_to, uint32_t in_pos, uint8_t hash_type, SigVersion sigversion, const PrecomputedTransactionData& cache, MissingDataBehavior mdb, uint8_t key_version = 0);
 
