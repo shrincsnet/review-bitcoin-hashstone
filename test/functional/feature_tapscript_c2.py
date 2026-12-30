@@ -81,6 +81,8 @@ from test_framework.script import (
     OP_TOALTSTACK,
     OP_TUCK,
     SIGHASH_ALL,
+    SIGHASH_ANYONECANPAY,
+    SIGHASH_NONE,
     SIGHASH_SINGLE,
     TaprootSignatureHash,
     taproot_construct,
@@ -102,6 +104,7 @@ ERR_HASHTYPE = "Invalid SHRINCS signature hash type"
 ERR_SIG = "Invalid SHRINCS signature"
 ERR_VERIFY = "Script failed an OP_CHECKSIGVERIFY operation"
 ERR_SCHNORR_SIZE = "Invalid Schnorr signature size"
+ERR_SCHNORR_SIG = "Invalid Schnorr signature"
 ERR_MULTISIG = "OP_CHECKMULTISIG(VERIFY) is not available in tapscript"
 ERR_MINIMALIF = "OP_IF/NOTIF argument must be minimal in tapscript"
 ERR_OP_SUCCESS = "OP_SUCCESSx reserved for soft-fork upgrades"
@@ -314,6 +317,7 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("c4", CScript([OP_0]), 0xc4),
             # OP_CODESEPARATOR, too few stack items, and the number of OP_CHECKSIGADD.
             ("codesep", CScript([OP_CODESEPARATOR, a.pk, OP_CHECKSIG])),
+            ("codesep_xonly", CScript([OP_CODESEPARATOR, xpk, OP_CHECKSIG])),
             ("under", CScript([OP_CHECKSIG])),
             ("under_verify", CScript([OP_CHECKSIGVERIFY, OP_1])),
             ("under_add", CScript([OP_CHECKSIGADD])),
@@ -324,7 +328,7 @@ class TapscriptC2Test(BitcoinTestFramework):
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(151)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
@@ -373,6 +377,18 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.log.info("OP_CODESEPARATOR: the signature commits to the position of the last one executed")
         self.attempt("codesep", sig(a, "codesep", codesep=0, counter=sf_counter), None, "signature with codeseparator position 0")
         self.attempt("codesep", sig(a, "codesep", counter=sf_counter), ERR_SIG, "signature without the codeseparator position")
+        for name, hash_type in [("SIGHASH_SINGLE", SIGHASH_SINGLE), ("SIGHASH_NONE", SIGHASH_NONE),
+                                ("SIGHASH_ALL|ANYONECANPAY", SIGHASH_ALL | SIGHASH_ANYONECANPAY)]:
+            self.attempt("codesep", sig(a, "codesep", hash_type, codesep=0, counter=sf_counter), None,
+                         f"codeseparator position 0, explicit {name}")
+            self.attempt("codesep", sig(a, "codesep", hash_type, counter=sf_counter), ERR_SIG,
+                         f"no codeseparator position, explicit {name}")
+        self.attempt("codesep_xonly",
+                     lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "codesep_xonly", key_version=0, codesep=0), bytes(32))],
+                     None, "32-byte key, BIP340 signature with codeseparator position 0")
+        self.attempt("codesep_xonly",
+                     lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, "codesep_xonly", key_version=0), bytes(32))],
+                     ERR_SCHNORR_SIG, "32-byte key, BIP340 signature without the codeseparator position")
 
         self.log.info("Too few stack items, and the number of OP_CHECKSIGADD")
         self.attempt("under", lambda tx, sp: [b"\x01"], ERR_STACK, "OP_CHECKSIG with one stack item")
