@@ -93,6 +93,15 @@ class Tree:
         version, _, branch = self.leaves[name]
         return bytes([version | 1]) + branch
 
+    def with_flipped_program_byte(self, pos):
+        """The same tree, but its output program has one bit of byte pos (0..31) flipped."""
+        other = Tree.__new__(Tree)
+        other.leaves = self.leaves
+        raw = bytearray(self.spk)
+        raw[2 + pos] ^= 1
+        other.spk = CScript(bytes(raw))
+        return other
+
 
 class PathTree:
     """A P2MR output of one leaf under a Merkle path of the given sibling hashes."""
@@ -207,6 +216,13 @@ class P2MRTest(BitcoinTestFramework):
                      annex=annex)
         self.attempt(utxos, tree, "future", lambda tx, sp: [], None, "leaf version 0xc4 with an annex",
                      annex=bytes([ANNEX_TAG, 1]))
+
+        self.log.info("An output program that differs from the Merkle root in a single byte")
+        for pos in (0, 16, 31):
+            off_by_one = tree.with_flipped_program_byte(pos)
+            off_utxos = self.fund(off_by_one, 1)
+            self.attempt(off_utxos, off_by_one, "future", lambda tx, sp: [], ERR_MISMATCH,
+                         f"program differs from the root in byte {pos}")
 
         self.log.info("Script tree of depth 0: its one leaf runs too (BIP 360 0.13.0)")
         nofn = [pk2, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]
