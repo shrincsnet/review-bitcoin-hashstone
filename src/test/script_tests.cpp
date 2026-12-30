@@ -5,9 +5,11 @@
 #include <common/system.h>
 #include <compressor.h>
 #include <core_io.h>
+#include <crypto/shrincs.h>
 #include <key.h>
 #include <rpc/util.h>
 #include <script/interpreter.h>
+#include <script/p521.h>
 #include <script/script.h>
 #include <script/script_error.h>
 #include <script/sigcache.h>
@@ -435,6 +437,29 @@ std::string JSONPrettyPrint(const UniValue& univalue)
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(script_tests, ScriptTest)
+
+BOOST_AUTO_TEST_CASE(missing_txdata_fail_p521_shrincs)
+{
+    // A checker with no transaction data and MissingDataBehavior::FAIL must
+    // reject a post-quantum-style signature check instead of accepting it.
+    const CMutableTransaction tx;
+    const MutableTransactionSignatureChecker checker(&tx, 0, /*amountIn=*/0, MissingDataBehavior::FAIL);
+    ScriptExecutionData execdata;
+
+    // P-521: try a few plausible signature lengths (with and without a hash type byte).
+    const std::vector<unsigned char> p521_pubkey(P521_PUBKEY_SIZE, 0x02);
+    for (size_t sig_len : {131, 132, 133, 134}) {
+        const std::vector<unsigned char> sig(sig_len, 0x01);
+        ScriptError err{SCRIPT_ERR_OK};
+        BOOST_CHECK(!checker.CheckP521Signature(sig, p521_pubkey, SigVersion::TAPSCRIPT_C2, execdata, &err));
+    }
+
+    // SHRINCS: largest legal signature size.
+    const std::vector<unsigned char> shrincs_pubkey(shrincs::PUBKEY_SIZE, 0x02);
+    const std::vector<unsigned char> shrincs_sig(shrincs::SIGNATURE_SIZE_MAX, 0x01);
+    ScriptError err{SCRIPT_ERR_OK};
+    BOOST_CHECK(!checker.CheckShrincsSignature(shrincs_sig, shrincs_pubkey, SigVersion::TAPSCRIPT_C2, execdata, &err));
+}
 
 BOOST_AUTO_TEST_CASE(script_build)
 {
