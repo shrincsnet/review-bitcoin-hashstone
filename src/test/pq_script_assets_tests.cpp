@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <primitives/transaction.h>
+#include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
@@ -117,6 +118,64 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
             if (!success && (flags & test_flags) == test_flags) {
                 BOOST_CHECK_MESSAGE(!Verify(spend, mtx, prevouts, idx, flags, cache, err), comment + " (superset of flags)");
             }
+        }
+    }
+}
+
+/**
+ * Numeric opcodes decode their operands as 4-byte numbers, whatever the element size limit of
+ * the leaf version is. A 0xc2 leaf allows elements far above 520 bytes, so such an element
+ * must still fail in OP_NOT, OP_0NOTEQUAL, OP_ADD and OP_NUMEQUAL.
+ */
+BOOST_AUTO_TEST_CASE(c2_numeric_opcodes_reject_oversized_items)
+{
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const script_verify_flags flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT |
+                                    SCRIPT_VERIFY_TAPSCRIPT_C2};
+
+    // Spend a single-leaf output whose leaf (version 0xc2) is `leaf`, passing `arg` as the only stack argument.
+    const auto spend_leaf = [&](const CScript& leaf, const std::vector<unsigned char>& arg, ScriptError& err) {
+        const XOnlyPubKey internal{ParseHex("79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")};
+        const uint256 leaf_hash{ComputeTapleafHash(static_cast<uint8_t>(0xc2), std::span<const unsigned char>{leaf.data(), leaf.size()})};
+        const auto tweaked{internal.CreateTapTweak(&leaf_hash)};
+        BOOST_REQUIRE(tweaked.has_value());
+        const std::vector<unsigned char> output_key(tweaked->first.begin(), tweaked->first.end());
+        const CScript script_pub_key{CScript() << OP_1 << output_key};
+
+        std::vector<unsigned char> control{static_cast<unsigned char>(0xc2 | (tweaked->second ? 1 : 0))};
+        control.insert(control.end(), internal.begin(), internal.end());
+        const std::vector<unsigned char> leaf_bytes(leaf.begin(), leaf.end());
+
+        CMutableTransaction mtx;
+        mtx.vin.resize(1);
+        mtx.vout.resize(1);
+        mtx.vout[0].nValue = 1000;
+        mtx.vin[0].scriptWitness = CScriptWitness{std::vector<std::vector<unsigned char>>{arg, leaf_bytes, control}};
+        const CTransaction tx{mtx};
+        const std::vector<CTxOut> prevouts{CTxOut{100000, script_pub_key}};
+        PrecomputedTransactionData txdata;
+        txdata.Init(tx, std::vector<CTxOut>(prevouts));
+        CachingTransactionSignatureChecker checker{&tx, 0, prevouts[0].nValue, /*storeIn=*/false, cache, txdata};
+        return VerifyScript(tx.vin[0].scriptSig, script_pub_key, &tx.vin[0].scriptWitness, flags, checker, &err);
+    };
+
+    const std::vector<std::pair<std::string, CScript>> leaves{
+        {"OP_NOT", CScript() << OP_NOT << OP_DROP << OP_1},
+        {"OP_0NOTEQUAL", CScript() << OP_0NOTEQUAL << OP_DROP << OP_1},
+        {"OP_ADD", CScript() << OP_1 << OP_ADD << OP_DROP << OP_1},
+        {"OP_NUMEQUAL", CScript() << OP_1 << OP_NUMEQUAL << OP_DROP << OP_1},
+    };
+
+    const std::vector<unsigned char> small_item{0x01, 0x02, 0x03, 0x04};
+    for (const auto& [name, leaf] : leaves) {
+        ScriptError err{SCRIPT_ERR_OK};
+        // A 4-byte number is fine, so the leaf itself is valid.
+        BOOST_CHECK_MESSAGE(spend_leaf(leaf, small_item, err), name + " with a 4-byte item: " + ScriptErrorString(err));
+        for (const size_t size : {600u, 6000u}) {
+            err = SCRIPT_ERR_OK;
+            const std::vector<unsigned char> big_item(size, 0x01);
+            BOOST_CHECK_MESSAGE(!spend_leaf(leaf, big_item, err), name + " with a " + std::to_string(size) + "-byte item");
+            BOOST_CHECK_MESSAGE(err != SCRIPT_ERR_OK, name + " with a " + std::to_string(size) + "-byte item sets an error");
         }
     }
 }
