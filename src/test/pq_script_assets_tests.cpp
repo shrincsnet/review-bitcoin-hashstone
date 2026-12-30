@@ -121,4 +121,46 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/**
+ * An output that pushes its 32-byte program with OP_PUSHDATA1 is 35 bytes long and is not a
+ * witness program, so a spend carrying a witness for it must be rejected.
+ */
+BOOST_AUTO_TEST_CASE(p2mr_pushdata1_output_is_not_witness_program)
+{
+    const std::vector<unsigned char> root(32, 0x11);
+
+    std::vector<unsigned char> minimal_bytes{OP_2, 0x20};
+    minimal_bytes.insert(minimal_bytes.end(), root.begin(), root.end());
+    const CScript minimal(minimal_bytes.begin(), minimal_bytes.end());
+
+    std::vector<unsigned char> pushdata1_bytes{OP_2, OP_PUSHDATA1, 0x20};
+    pushdata1_bytes.insert(pushdata1_bytes.end(), root.begin(), root.end());
+    const CScript pushdata1(pushdata1_bytes.begin(), pushdata1_bytes.end());
+    BOOST_REQUIRE_EQUAL(pushdata1.size(), 35U);
+
+    int version{-1};
+    std::vector<unsigned char> program;
+    BOOST_CHECK(minimal.IsWitnessProgram(version, program));
+    BOOST_CHECK_EQUAL(version, 2);
+    BOOST_CHECK_EQUAL(program.size(), 32U);
+    BOOST_CHECK(!pushdata1.IsWitnessProgram(version, program));
+
+    CMutableTransaction mtx;
+    mtx.vin.resize(1);
+    mtx.vout.resize(1);
+    mtx.vout[0].nValue = 1000;
+    mtx.vin[0].scriptWitness = CScriptWitness{std::vector<std::vector<unsigned char>>{{0x01}, {0x02}}};
+    const CTransaction tx{mtx};
+    const std::vector<CTxOut> prevouts{CTxOut{2000, pushdata1}};
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, std::vector<CTxOut>(prevouts));
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    CachingTransactionSignatureChecker checker{&tx, 0, prevouts[0].nValue, /*storeIn=*/false, cache, txdata};
+    const script_verify_flags flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT | SCRIPT_VERIFY_P2MR};
+    ScriptError err{SCRIPT_ERR_OK};
+    BOOST_CHECK(!VerifyScript(tx.vin[0].scriptSig, prevouts[0].scriptPubKey, &tx.vin[0].scriptWitness, flags, checker, &err));
+    BOOST_CHECK_EQUAL(err, SCRIPT_ERR_WITNESS_UNEXPECTED);
+    BOOST_CHECK_EQUAL(ScriptErrorString(err), "Witness provided for non-witness script");
+}
+
 BOOST_AUTO_TEST_SUITE_END()
