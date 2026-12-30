@@ -305,7 +305,7 @@ class P2MRTest(BitcoinTestFramework):
         tree = Tree([("shrincs", CScript([sh_pk, OP_CHECKSIG]), LEAF_VERSION_TAPSCRIPT_C2),
                      [("c2_drop", CScript([OP_DROP, OP_1]), LEAF_VERSION_TAPSCRIPT_C2),
                       ("shrincs2", CScript([sh_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)]])
-        utxos = self.fund(tree, 7)
+        utxos = self.fund(tree, 10)
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", 0), None, "SHRINCS key, stateful signature")
         self.attempt(utxos, tree, "shrincs", shrincs_sig(tree, "shrincs", None), None, "SHRINCS key, stateless signature (5777 bytes)")
         self.attempt(utxos, tree, "shrincs", lambda tx, sp: [bytes([254]) + b"\x01" * 547], ERR_SHRINCS_SIG, "SHRINCS key, invalid signature")
@@ -313,6 +313,14 @@ class P2MRTest(BitcoinTestFramework):
         def both(tx, sp):
             return [sign_schnorr(sk, self.sighash(tx, sp, tree, "shrincs2"), bytes(32))] + shrincs_sig(tree, "shrincs2", 1)(tx, sp)
         self.attempt(utxos, tree, "shrincs2", both, None, "2-of-2 of SHRINCS and secp256k1 keys")
+        self.attempt(utxos, tree, "shrincs2", lambda tx, sp: [b""] + shrincs_sig(tree, "shrincs2", 1)(tx, sp), ERR_EVAL_FALSE,
+                     "2-of-2 of SHRINCS and secp256k1 keys, empty second signature")
+        self.attempt(utxos, tree, "shrincs2", lambda tx, sp: [b"\x01" * 64] + shrincs_sig(tree, "shrincs2", 1)(tx, sp), ERR_SIG,
+                     "2-of-2 of SHRINCS and secp256k1 keys, invalid second signature")
+        self.attempt(utxos, tree, "shrincs2",
+                     lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, tree, "shrincs2", key_version=0x03), bytes(32))] +
+                     shrincs_sig(tree, "shrincs2", 1)(tx, sp),
+                     ERR_SIG, "2-of-2 of SHRINCS and secp256k1 keys, second signature over the wrong key version")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6000], None, "a 6000-byte element in leaf version 0xc2")
         self.attempt(utxos, tree, "c2_drop", lambda tx, sp: [b"\x07" * 6001], ERR_PUSH_SIZE, "a 6001-byte element in leaf version 0xc2")
 
@@ -348,7 +356,7 @@ class P2MRTest(BitcoinTestFramework):
 
         nofn = [p521_pk, OP_CHECKSIG, pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]
         single = Tree([("p521leaf", CScript(nofn), LEAF_VERSION_TAPSCRIPT_C2)])
-        utxos = self.fund(single, 1)
+        utxos = self.fund(single, 4)
 
         def both(tx, sp):
             msg_secp = self.sighash(tx, sp, single, "p521leaf")
@@ -356,17 +364,40 @@ class P2MRTest(BitcoinTestFramework):
             return [sign_schnorr(sk, msg_secp, bytes(32)), p521.sign(msg_p521, p521_sk, bytes(32))]
         self.attempt(utxos, single, "p521leaf", both, None, "2-of-2 of P-521 and secp256k1 keys in a single leaf")
 
+        def p521_only(tx, sp):
+            return p521.sign(self.sighash(tx, sp, single, "p521leaf", key_version=0x04), p521_sk, bytes(32))
+        self.attempt(utxos, single, "p521leaf", lambda tx, sp: [b"", p521_only(tx, sp)], ERR_EVAL_FALSE,
+                     "2-of-2 of P-521 and secp256k1 keys, empty second signature")
+        self.attempt(utxos, single, "p521leaf", lambda tx, sp: [b"\x01" * 64, p521_only(tx, sp)], ERR_SIG,
+                     "2-of-2 of P-521 and secp256k1 keys, invalid second signature")
+        self.attempt(utxos, single, "p521leaf",
+                     lambda tx, sp: [sign_schnorr(sk, self.sighash(tx, sp, single, "p521leaf", key_version=0x04), bytes(32)),
+                                     p521_only(tx, sp)],
+                     ERR_SIG, "2-of-2 of P-521 and secp256k1 keys, second signature over the wrong key version")
+
         # P2MR has the smallest control block, so the least budget: an n-of-n of
         # P-521 keys still fits at weight 201.
         p521_sk2 = (8).to_bytes(p521.SIZE, "big")
         p521_pk2 = p521.pubkey_gen(p521_sk2)
         twokeys = Tree([("p521nofn", CScript([p521_pk, OP_CHECKSIG, p521_pk2, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL]), LEAF_VERSION_TAPSCRIPT_C2)])
-        utxos = self.fund(twokeys, 1)
+        utxos = self.fund(twokeys, 4)
 
         def two(tx, sp):
             msg = self.sighash(tx, sp, twokeys, "p521nofn", key_version=0x04)
             return [p521.sign(msg, p521_sk2, bytes(32)), p521.sign(msg, p521_sk, bytes(32))]
         self.attempt(utxos, twokeys, "p521nofn", two, None, "2-of-2 of P-521 keys in a single leaf fits the budget")
+
+        def first_p521(tx, sp):
+            return p521.sign(self.sighash(tx, sp, twokeys, "p521nofn", key_version=0x04), p521_sk, bytes(32))
+
+        def swapped(tx, sp):
+            msg = self.sighash(tx, sp, twokeys, "p521nofn", key_version=0x04)
+            return [p521.sign(msg, p521_sk, bytes(32)), p521.sign(msg, p521_sk2, bytes(32))]
+        self.attempt(utxos, twokeys, "p521nofn", swapped, ERR_P521_SIG, "2-of-2 of P-521 keys, swapped signatures")
+        self.attempt(utxos, twokeys, "p521nofn", lambda tx, sp: [b"", first_p521(tx, sp)], ERR_EVAL_FALSE,
+                     "2-of-2 of P-521 keys, empty second signature")
+        self.attempt(utxos, twokeys, "p521nofn", lambda tx, sp: [b"\x01" * 132, first_p521(tx, sp)], ERR_P521_SIG,
+                     "2-of-2 of P-521 keys, invalid second signature")
 
 
 if __name__ == '__main__':
