@@ -126,6 +126,8 @@ std::optional<CMutableTransaction> PartiallySignedTransaction::GetUnsignedTx() c
         return std::nullopt;
     }
     mtx.nLockTime = *locktime;
+    mtx.vin.reserve(inputs.size());
+    mtx.vout.reserve(outputs.size());
     uint32_t max_sequence = CTxIn::SEQUENCE_FINAL;
     for (const PSBTInput& input : inputs) {
         CTxIn txin;
@@ -549,7 +551,8 @@ bool PSBTInputSigned(const PSBTInput& input)
     return !input.final_script_sig.empty() || !input.final_script_witness.empty();
 }
 
-bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned int input_index, const PrecomputedTransactionData* txdata)
+// Verify the final scripts of an input against an already-built unsigned transaction.
+static bool PSBTInputVerifyWithTx(const PartiallySignedTransaction& psbt, unsigned int input_index, const PrecomputedTransactionData* txdata, const CMutableTransaction& tx)
 {
     CTxOut utxo;
     assert(input_index < psbt.inputs.size());
@@ -571,16 +574,20 @@ bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned
         return false;
     }
 
-    std::optional<CMutableTransaction> unsigned_tx = psbt.GetUnsignedTx();
-    if (!unsigned_tx) {
-        return false;
-    }
-    const CMutableTransaction& tx = *unsigned_tx;
     if (txdata) {
         return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&tx, input_index, utxo.nValue, *txdata, MissingDataBehavior::FAIL});
     } else {
         return VerifyScript(input.final_script_sig, utxo.scriptPubKey, &input.final_script_witness, STANDARD_SCRIPT_VERIFY_FLAGS, MutableTransactionSignatureChecker{&tx, input_index, utxo.nValue, MissingDataBehavior::FAIL});
     }
+}
+
+bool PSBTInputSignedAndVerified(const PartiallySignedTransaction& psbt, unsigned int input_index, const PrecomputedTransactionData* txdata)
+{
+    std::optional<CMutableTransaction> unsigned_tx = psbt.GetUnsignedTx();
+    if (!unsigned_tx) {
+        return false;
+    }
+    return PSBTInputVerifyWithTx(psbt, input_index, txdata, *unsigned_tx);
 }
 
 size_t CountPSBTUnsignedInputs(const PartiallySignedTransaction& psbt) {
@@ -596,12 +603,8 @@ size_t CountPSBTUnsignedInputs(const PartiallySignedTransaction& psbt) {
 
 void UpdatePSBTOutput(const SigningProvider& provider, PartiallySignedTransaction& psbt, int index)
 {
-    std::optional<CMutableTransaction> unsigned_tx = psbt.GetUnsignedTx();
-    if (!unsigned_tx) {
-        return;
-    }
-    const CTxOut& out = unsigned_tx->vout.at(index);
     PSBTOutput& psbt_out = psbt.outputs.at(index);
+    const CTxOut out{psbt_out.amount, psbt_out.script};
 
     // Fill a SignatureData with output info
     SignatureData sigdata;
@@ -649,7 +652,7 @@ util::Expected<void, PSBTError> SignPSBTInput(const SigningProvider& provider, P
     }
     const CMutableTransaction& tx = *unsigned_tx;
 
-    if (PSBTInputSignedAndVerified(psbt, index, txdata)) {
+    if (PSBTInputVerifyWithTx(psbt, index, txdata, tx)) {
         return {};
     }
 
