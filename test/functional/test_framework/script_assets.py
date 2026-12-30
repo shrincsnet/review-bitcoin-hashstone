@@ -35,6 +35,11 @@ class AssetDump:
         error None: the spend is valid; else the expected ScriptErrorString.
         requires: the flags of the deployments whose rules the spend exercises, so that an
         implementation of some of them can check the entries that use only those."""
+        if isinstance(index, bool) or not isinstance(index, int):
+            raise ValueError(f"input index must be an int, got {index!r}")
+        num_inputs = min(len(tx.vin), len(tx.wit.vtxinwit))
+        if not 0 <= index < num_inputs:
+            raise ValueError(f"input index {index} out of range for {num_inputs} input(s)")
         wit = tx.wit.vtxinwit[index].scriptWitness.stack
         spend = OrderedDict([("scriptSig", tx.vin[index].scriptSig.hex()), ("witness", [x.hex() for x in wit])])
         entry = OrderedDict([
