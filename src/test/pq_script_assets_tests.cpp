@@ -121,4 +121,52 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/** OP_SIZE must encode the length as a script number, with a 0x00 sign pad when the top byte is >= 0x80. */
+BOOST_AUTO_TEST_CASE(op_size_item_lengths)
+{
+    using valtype = std::vector<unsigned char>;
+    struct Case {
+        size_t item_size;
+        valtype expected;
+    };
+    const std::vector<Case> cases{
+        {0, {}},
+        {127, {0x7f}},
+        {128, {0x80, 0x00}},
+        {255, {0xff, 0x00}},
+        {256, {0x00, 0x01}},
+        {520, {0x08, 0x02}},
+        {521, {0x09, 0x02}},
+    };
+    const BaseSignatureChecker checker;
+    for (const Case& c : cases) {
+        std::vector<valtype> stack{valtype(c.item_size, 0x01)};
+        ScriptExecutionData execdata;
+        ScriptError err{SCRIPT_ERR_OK};
+        const CScript script{CScript() << OP_SIZE};
+        BOOST_CHECK_MESSAGE(EvalScript(stack, script, SCRIPT_VERIFY_NONE, checker, SigVersion::TAPSCRIPT_C2, execdata, &err),
+                            "OP_SIZE on " + std::to_string(c.item_size) + " bytes: " + ScriptErrorString(err));
+        BOOST_REQUIRE_EQUAL(stack.size(), 2U);
+        BOOST_CHECK_MESSAGE(stack.back() == c.expected, "OP_SIZE result for " + std::to_string(c.item_size) + " bytes");
+        BOOST_CHECK_EQUAL(stack.front().size(), c.item_size);
+    }
+}
+
+/** An empty signature with a 48- or 66-byte key in a 0xc2 leaf is not an error: the check leaves false. */
+BOOST_AUTO_TEST_CASE(empty_signature_long_keys_leave_false)
+{
+    using valtype = std::vector<unsigned char>;
+    const BaseSignatureChecker checker;
+    for (const size_t key_size : {size_t{48}, size_t{66}}) {
+        std::vector<valtype> stack{valtype{}};
+        ScriptExecutionData execdata;
+        ScriptError err{SCRIPT_ERR_OK};
+        const CScript script{CScript() << valtype(key_size, 0x02) << OP_CHECKSIG};
+        BOOST_CHECK_MESSAGE(EvalScript(stack, script, SCRIPT_VERIFY_NONE, checker, SigVersion::TAPSCRIPT_C2, execdata, &err),
+                            "empty signature, " + std::to_string(key_size) + "-byte key: " + ScriptErrorString(err));
+        BOOST_REQUIRE_EQUAL(stack.size(), 1U);
+        BOOST_CHECK_MESSAGE(stack.back().empty(), "check must leave false for a " + std::to_string(key_size) + "-byte key");
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
