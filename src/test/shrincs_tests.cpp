@@ -54,10 +54,16 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
             BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, bad, ctx, pubkey), vec["comment"].get_str() << ", signature byte " << pos);
         }
         for (size_t pos = 0; pos < pubkey.size(); ++pos) {
-            auto bad{pubkey};
-            bad[pos] ^= 0x80;
-            BOOST_CHECK(!shrincs::Verify(msg, sig, ctx, bad));
+            for (unsigned mask = 0x01; mask <= 0x80; mask <<= 1) {
+                auto bad{pubkey};
+                bad[pos] ^= mask;
+                BOOST_CHECK_MESSAGE(!shrincs::Verify(msg, sig, ctx, bad), vec["comment"].get_str() << ", key byte " << pos << " mask " << mask);
+            }
         }
+        // A message much longer than the original is rejected too.
+        auto long_msg{msg};
+        long_msg.resize(msg.size() + 300);
+        BOOST_CHECK(!shrincs::Verify(long_msg, sig, ctx, pubkey));
         for (const size_t cut : {size_t{1}, size_t{16}, sig.size() - 1, sig.size()}) {
             BOOST_CHECK(!shrincs::Verify(msg, std::span{sig}.first(sig.size() - cut), ctx, pubkey));
         }
