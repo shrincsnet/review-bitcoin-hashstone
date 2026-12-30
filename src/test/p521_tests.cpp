@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(library_vectors)
         BOOST_CHECK_MESSAGE(ok == v.valid, v.comment);
         valid += v.valid;
     }
-    BOOST_CHECK_EQUAL(rows, 19U);
+    BOOST_CHECK_EQUAL(rows, 20U);
     BOOST_CHECK_EQUAL(valid, 5U);
     // x = 0 is a point on P-521: both of its 66-byte encodings are keys.
     for (const unsigned char top : {0x00, 0x80}) {
@@ -74,6 +74,20 @@ BOOST_AUTO_TEST_CASE(library_vectors)
         zero[0] = top;
         secp521r1_pubkey pk;
         BOOST_CHECK(secp521r1_ec_pubkey_parse(secp521r1_context_static, &pk, zero.data(), zero.size()));
+    }
+    // x = p is not a field element: it must be rejected, not reduced to x = 0.
+    for (const unsigned char top : {0x01, 0x81}) {
+        std::vector<unsigned char> xp(66, 0xff);
+        xp[0] = top;
+        secp521r1_pubkey pk;
+        BOOST_CHECK(!secp521r1_ec_pubkey_parse(secp521r1_context_static, &pk, xp.data(), xp.size()));
+    }
+    // A reserved bit set on x-1 would alias x mod p (2^521 = 1 mod p): the parser must refuse it.
+    {
+        const std::vector<unsigned char> alias{ParseHex("0351e8d91095023f14b08b15834b42f153be2a8ca68610645d7d90b1401836b20823e11d4a3e750ab3865c614d82233067baaf62843a61165d0423d18897bc0bfa01")};
+        BOOST_CHECK_EQUAL(alias.size(), 66U);
+        secp521r1_pubkey pk;
+        BOOST_CHECK(!secp521r1_ec_pubkey_parse(secp521r1_context_static, &pk, alias.data(), alias.size()));
     }
 }
 
@@ -113,7 +127,7 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
         compressed.insert(compressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
         BOOST_CHECK(!P521Verify(v.sig, compressed, msg));
     }
-    BOOST_CHECK_EQUAL(msg32, 16U);
+    BOOST_CHECK_EQUAL(msg32, 17U);
     BOOST_CHECK_EQUAL(valid, 2U);
 }
 
