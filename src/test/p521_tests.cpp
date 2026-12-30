@@ -4,7 +4,9 @@
 
 #include <script/p521.h>
 
+#include <key.h>
 #include <primitives/transaction.h>
+#include <pubkey.h>
 #include <script/interpreter.h>
 #include <script/sigcache.h>
 #include <secp521r1.h>
@@ -156,6 +158,61 @@ BOOST_AUTO_TEST_CASE(p521_signature_cache)
         BOOST_CHECK(reading.VerifyP521Signature(bad_sig, v.pubkey, sighash));
     }
     BOOST_CHECK_EQUAL(checked, 2U);
+}
+
+// The ECDSA cache entry depends on the sighash, the public key and the signature, each on its own.
+BOOST_AUTO_TEST_CASE(ecdsa_signature_cache)
+{
+    CKey key;
+    key.MakeNewKey(/*fCompressed=*/true);
+    CKey other_signer;
+    other_signer.MakeNewKey(/*fCompressed=*/true);
+    const CPubKey pubkey{key.GetPubKey()};
+    const CPubKey other_pubkey{other_signer.GetPubKey()};
+    BOOST_REQUIRE(pubkey != other_pubkey);
+
+    const uint256 sighash{uint256::ONE};
+    uint256 other_hash{sighash};
+    other_hash.begin()[0] ^= 1;
+    std::vector<unsigned char> sig;
+    BOOST_REQUIRE(key.Sign(sighash, sig));
+    auto bad_sig{sig};
+    bad_sig.back() ^= 1;
+
+    const CTransaction tx{CMutableTransaction{}};
+    PrecomputedTransactionData txdata;
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const auto entry{[&](const uint256& hash, const std::vector<unsigned char>& s, const CPubKey& pk) {
+        uint256 e;
+        cache.ComputeEntryECDSA(e, hash, s, pk);
+        return e;
+    }};
+    const CachingTransactionSignatureChecker storing{&tx, 0, 0, /*storeIn=*/true, cache, txdata};
+    const CachingTransactionSignatureChecker reading{&tx, 0, 0, /*storeIn=*/false, cache, txdata};
+
+    // Changing any one input changes the entry.
+    const uint256 base{entry(sighash, sig, pubkey)};
+    BOOST_CHECK(entry(other_hash, sig, pubkey) != base);
+    BOOST_CHECK(entry(sighash, sig, other_pubkey) != base);
+    BOOST_CHECK(entry(sighash, bad_sig, pubkey) != base);
+    BOOST_CHECK(entry(sighash, sig, pubkey) == base);
+
+    // A valid signature is stored under its sighash, key and signature.
+    BOOST_CHECK(!cache.Get(base, /*erase=*/false));
+    BOOST_CHECK(storing.VerifyECDSASignature(sig, pubkey, sighash));
+    BOOST_CHECK(cache.Get(base, /*erase=*/false));
+
+    // A changed sighash, key or signature does not hit the stored entry, so it is verified and rejected.
+    BOOST_CHECK(!reading.VerifyECDSASignature(sig, pubkey, other_hash));
+    BOOST_CHECK(!reading.VerifyECDSASignature(sig, other_pubkey, sighash));
+    BOOST_CHECK(!reading.VerifyECDSASignature(bad_sig, pubkey, sighash));
+    BOOST_CHECK(!cache.Get(entry(other_hash, sig, pubkey), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, sig, other_pubkey), /*erase=*/false));
+    BOOST_CHECK(!cache.Get(entry(sighash, bad_sig, pubkey), /*erase=*/false));
+
+    // The original inputs still hit.
+    BOOST_CHECK(cache.Get(base, /*erase=*/false));
+    BOOST_CHECK(reading.VerifyECDSASignature(sig, pubkey, sighash));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
