@@ -323,7 +323,7 @@ BOOST_AUTO_TEST_CASE(tx_invalid)
                 // Adding random combinations of flags
                 flags = FillFlags(verify_flags | script_verify_flags::from_int(m_rng.randbits(MAX_SCRIPT_VERIFY_FLAGS_BITS)));
                 if (!CheckTxScripts(tx, mapprevOutScriptPubKeys, mapprevOutValues, flags, txdata, strTest, /*expect_valid=*/false)) {
-                    BOOST_ERROR("Tx unexpectedly passed with random flags " << name << ": " << strTest);
+                    BOOST_ERROR("Tx unexpectedly passed with random flags " << ToString(flags.as_int()) << ": " << strTest);
                 }
             }
 
