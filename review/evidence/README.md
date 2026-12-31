@@ -1,8 +1,7 @@
 # Review evidence bundle
 
-Source: `bitcoin-hashstone/bitcoin` · Pinned commit: `50004e9dcfe7` · Generated: `2026-12-30T19:11:58.099Z`
+Source: `bitcoin-hashstone/bitcoin` · Pinned commit: `50004e9dcfe7` · Generated: `2026-12-31T00:55:12.905Z`
 
 | Proposal | Changes | Evidence | Reproduction | Validation |
 | --- | --- | --- | --- | --- |
-| Add missing test vectors for tapscript budget, sigcache entry and P2MR annex ordering | [changes](<./add-missing-test-coverage-vectors/changes.md>) | [evidence](<./add-missing-test-coverage-vectors/evidence.md>) | [reproduction](<./add-missing-test-coverage-vectors/reproduction.md>) | [validation](<./add-missing-test-coverage-vectors/validation.md>) |
-| Reject out-of-range input indices in AssetDump.add | [changes](<./assetdump-add-index-bounds-check/changes.md>) | [evidence](<./assetdump-add-index-bounds-check/evidence.md>) | [reproduction](<./assetdump-add-index-bounds-check/reproduction.md>) | [validation](<./assetdump-add-index-bounds-check/validation.md>) |
+| Add missing P521 key-length and P2MR control block / code separator test coverage | [changes](<./p2mr-and-p521-test-vector-gaps/changes.md>) | [evidence](<./p2mr-and-p521-test-vector-gaps/evidence.md>) | [reproduction](<./p2mr-and-p521-test-vector-gaps/reproduction.md>) | [validation](<./p2mr-and-p521-test-vector-gaps/validation.md>) |
