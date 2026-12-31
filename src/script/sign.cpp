@@ -85,6 +85,9 @@ std::optional<uint256> MutableTransactionSignatureCreator::ComputeSchnorrSignatu
 {
     assert(sigversion == SigVersion::TAPROOT || sigversion == SigVersion::TAPSCRIPT);
 
+    // The sighash type is serialized as a single byte; refuse values that would be truncated.
+    if (m_options.sighash_type < 0 || m_options.sighash_type > 0xFF) return std::nullopt;
+
     // BIP341/BIP342 signing needs lots of precomputed transaction data. While some
     // (non-SIGHASH_DEFAULT) sighash modes exist that can work with just some subset
     // of data present, for now, only support signing when everything is provided.
