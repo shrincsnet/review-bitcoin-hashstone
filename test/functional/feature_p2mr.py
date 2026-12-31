@@ -186,7 +186,7 @@ class P2MRTest(BitcoinTestFramework):
         tree = Tree([("secp", CScript([pk, OP_CHECKSIG])),
                      [("drop", CScript([OP_DROP, pk, OP_CHECKSIG])),
                       ("future", CScript([OP_FALSE]), 0xc4)]])
-        utxos = self.fund(tree, 11)
+        utxos = self.fund(tree, 12)
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), None, "secp256k1 key, valid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b"\x01" * 64], ERR_SIG, "secp256k1 key, invalid signature")
         self.attempt(utxos, tree, "secp", lambda tx, sp: [b""], ERR_EVAL_FALSE, "secp256k1 key, empty signature leaves false")
@@ -200,6 +200,9 @@ class P2MRTest(BitcoinTestFramework):
                      control=tree.control("secp")[:1] + pk + tree.control("secp")[1:])
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), ERR_MISMATCH, "Merkle path of another leaf",
                      control=tree.control("future"))
+        self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), ERR_MISMATCH,
+                     "1-byte control block for a leaf of a multi-leaf tree",
+                     control=tree.control("secp")[:1])
         annex = bytes([ANNEX_TAG])
         self.attempt(utxos, tree, "secp", schnorr(tree, "secp"), ERR_SIG, "with an annex the signature does not cover",
                      annex=annex)

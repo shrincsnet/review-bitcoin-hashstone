@@ -112,6 +112,14 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
         compressed.push_back(v.pubkey[0] & 0x01);
         compressed.insert(compressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
         BOOST_CHECK(!P521Verify(v.sig, compressed, msg));
+        // A 133-byte uncompressed-form key (0x04, x, y), which the library's parser also takes,
+        // is not a P-521 tapscript key either: only the 66-byte encoding is.
+        std::vector<unsigned char> uncompressed{0x04};
+        uncompressed.push_back(v.pubkey[0] & 0x01);
+        uncompressed.insert(uncompressed.end(), v.pubkey.begin() + 1, v.pubkey.end());
+        uncompressed.resize(133, 0x01);
+        BOOST_CHECK_EQUAL(uncompressed.size(), 133U);
+        BOOST_CHECK(!P521Verify(v.sig, uncompressed, msg));
     }
     BOOST_CHECK_EQUAL(msg32, 16U);
     BOOST_CHECK_EQUAL(valid, 2U);
