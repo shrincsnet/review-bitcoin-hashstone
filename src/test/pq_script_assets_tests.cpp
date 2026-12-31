@@ -121,4 +121,51 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     }
 }
 
+/**
+ * The depth-255 failing row has WOTS+C counter 0 and fails only because its last byte was
+ * altered from 0x1e to 0x1f. Restoring the byte gives an honest signature with counter 0,
+ * which must be accepted: no other passing vector has counter 0.
+ */
+BOOST_AUTO_TEST_CASE(pq_script_counter_zero)
+{
+    SignatureCache cache{DEFAULT_SIGNATURE_CACHE_BYTES};
+    const UniValue tests{read_json(json_tests::pq_script_assets)};
+    size_t found{0};
+    for (const UniValue& test : tests.getValues()) {
+        if (!test.exists("failure")) continue;
+        const std::string comment{test["comment"].get_str()};
+        if (comment.find("c2/deep") == std::string::npos) continue;
+        const UniValue& orig{test["failure"]};
+        const std::vector<UniValue>& items{orig["witness"].getValues()};
+        BOOST_REQUIRE(!items.empty());
+        std::string sig{items[0].get_str()};
+        if (sig.size() < 2 || sig.substr(sig.size() - 2) != "1f") continue;
+        sig.replace(sig.size() - 2, 2, "1e");
+
+        UniValue witness{UniValue::VARR};
+        witness.push_back(UniValue{sig});
+        for (size_t i = 1; i < items.size(); ++i) witness.push_back(items[i]);
+        UniValue spend{UniValue::VOBJ};
+        spend.pushKV("scriptSig", orig["scriptSig"].get_str());
+        spend.pushKV("witness", witness);
+
+        CMutableTransaction mtx;
+        SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
+        std::vector<CTxOut> prevouts;
+        for (const UniValue& p : test["prevouts"].getValues()) {
+            CTxOut txout;
+            SpanReader{ParseHex(p.get_str())} >> txout;
+            prevouts.push_back(txout);
+        }
+        BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
+        const size_t idx{static_cast<size_t>(test["index"].getInt<int64_t>())};
+        const script_verify_flags flags{ParseScriptFlags(test["flags"].get_str())};
+        ScriptError err;
+        BOOST_CHECK_MESSAGE(Verify(spend, mtx, prevouts, idx, flags, cache, err),
+                            comment + " with counter 0: " + ScriptErrorString(err));
+        ++found;
+    }
+    BOOST_CHECK_EQUAL(found, 1U);
+}
+
 BOOST_AUTO_TEST_SUITE_END()
