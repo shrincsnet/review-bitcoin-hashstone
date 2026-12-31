@@ -436,6 +436,54 @@ std::string JSONPrettyPrint(const UniValue& univalue)
 
 BOOST_FIXTURE_TEST_SUITE(script_tests, ScriptTest)
 
+BOOST_AUTO_TEST_CASE(schnorr_sighash_type_range)
+{
+    CKey key = GenerateRandomKey();
+    const XOnlyPubKey xonly{key.GetPubKey()};
+    FlatSigningProvider keystore;
+    keystore.keys.emplace(key.GetPubKey().GetID(), key);
+
+    CMutableTransaction tx;
+    tx.vin.resize(1);
+    tx.vout.resize(1);
+    tx.vout[0].nValue = 0;
+
+    PrecomputedTransactionData txdata;
+    txdata.Init(tx, {CTxOut{1000, CScript{}}});
+
+    const std::span<const unsigned char> xonly_span{xonly.data(), xonly.size()};
+
+    auto try_sign = [&](int sighash_type, std::vector<unsigned char>& sig) {
+        SignOptions options;
+        options.sighash_type = sighash_type;
+        MutableTransactionSignatureCreator creator{tx, 0, 1000, &txdata, options};
+        return creator.CreateSchnorrSig(keystore, sig, xonly, nullptr, nullptr, SigVersion::TAPROOT);
+    };
+
+    // Out-of-range values must fail cleanly.
+    for (int bad : {0x100, 0x181, -1}) {
+        std::vector<unsigned char> sig;
+        BOOST_CHECK_MESSAGE(!try_sign(bad, sig), "sighash_type " << bad << " should not sign");
+    }
+
+    // Valid values still sign and verify.
+    for (int good : {0x00, 0x01, 0x81}) {
+        std::vector<unsigned char> sig;
+        BOOST_REQUIRE_MESSAGE(try_sign(good, sig), "sighash_type " << good << " should sign");
+        BOOST_CHECK_EQUAL(sig.size(), good == 0 ? 64U : 65U);
+
+        SignOptions options;
+        options.sighash_type = good;
+        MutableTransactionSignatureCreator creator{tx, 0, 1000, &txdata, options};
+        ScriptExecutionData execdata;
+        execdata.m_annex_init = true;
+        execdata.m_annex_present = false;
+        ScriptError serror;
+        BOOST_CHECK_MESSAGE(creator.Checker().CheckSchnorrSignature(sig, xonly_span, SigVersion::TAPROOT, execdata, &serror),
+                            "signature for sighash_type " << good << " should verify");
+    }
+}
+
 BOOST_AUTO_TEST_CASE(script_build)
 {
     const KeyData keys;
