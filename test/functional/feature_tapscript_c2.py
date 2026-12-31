@@ -184,15 +184,16 @@ class TapscriptC2Test(BitcoinTestFramework):
         info = self.tap.leaves[leaf]
         return bytes([info.version + self.tap.negflag]) + self.tap.internal_pubkey + info.merklebranch
 
-    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff):
+    def sighash(self, tx, spent, leaf, hash_type=0, key_version=KEY_VERSION, codesep=0xffffffff, annex=None):
         return TaprootSignatureHash(tx, spent, hash_type, 0, scriptpath=True, leaf_script=self.tap.leaves[leaf].script,
                                     leaf_ver=self.tap.leaves[leaf].version,
-                                    codeseparator_pos=codesep, key_version=key_version)
+                                    codeseparator_pos=codesep, key_version=key_version, annex=annex)
 
-    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None):
+    def attempt(self, leaf, make_stack, err, msg, *, relay_error=None, annex=None):
         tx, spent = self.spend()
         tx.wit.vtxinwit = [CTxInWitness()]
-        tx.wit.vtxinwit[0].scriptWitness.stack = make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)]
+        tx.wit.vtxinwit[0].scriptWitness.stack = (make_stack(tx, spent) + [bytes(self.tap.leaves[leaf].script), self.control(leaf)] +
+                                                  ([annex] if annex is not None else []))
         self.dump.add(tx, spent, 0, self.flags, f"c2/{leaf}: {msg}", err, self.requires(leaf))
         if relay_error is not None:
             res = self.nodes[0].testmempoolaccept([tx.serialize().hex()])[0]
@@ -318,18 +319,23 @@ class TapscriptC2Test(BitcoinTestFramework):
             ("under_verify", CScript([OP_CHECKSIGVERIFY, OP_1])),
             ("under_add", CScript([OP_CHECKSIGADD])),
             ("add_num", CScript([a.pk, OP_CHECKSIGADD])),
+            # False final items, OP_NUMEQUAL, an empty key in OP_CHECKSIGADD, and a mixed-key OP_CHECKSIGADD leaf.
+            ("numeq", CScript([OP_NUMEQUAL])),
+            ("empty_add", CScript([OP_0, b"", OP_CHECKSIGADD, OP_1, OP_NUMEQUAL])),
+            ("mixed_add", CScript([xpk, OP_CHECKSIG, a.pk, OP_CHECKSIGADD, OP_2, OP_NUMEQUAL])),
             # The largest push by OP_PUSHDATA4, which is not minimal.
             ("push4", CScript(bytes([0x4e]) + MAX_ELEMENT.to_bytes(4, "little") + biggest + bytes(CScript([OP_DROP, OP_1])))),
         ]
         # Leaves are of version 0xc2 unless they name another.
         leaves = [leaf if len(leaf) == 3 else leaf + (LEAF_VERSION_TAPSCRIPT_C2,) for leaf in leaves]
         self.tap = taproot_construct(compute_xonly_pubkey(generate_privkey())[0], leaves)
-        self.utxos = self.fund(143)
+        self.utxos = self.fund(159)
 
         def sig(key, leaf, hash_type=0, **kwargs):
             key_version = kwargs.pop("key_version", KEY_VERSION)
             codesep = kwargs.pop("codesep", 0xffffffff)
-            return lambda tx, sp: [key.sign(self.sighash(tx, sp, leaf, hash_type, key_version, codesep), **kwargs) +
+            annex = kwargs.pop("annex", None)
+            return lambda tx, sp: [key.sign(self.sighash(tx, sp, leaf, hash_type, key_version, codesep, annex), **kwargs) +
                                    (bytes([hash_type]) if hash_type else b"")]
 
         def alter(make, fn):
@@ -476,6 +482,50 @@ class TapscriptC2Test(BitcoinTestFramework):
         self.attempt("c0_success", lambda tx, sp: [b"\x01"], None, "0xd2 is OP_SUCCESS210 in leaf version 0xc0",
                      relay_error=ERR_OP_SUCCESS)
         self.attempt("c4", lambda tx, sp: [], None, "leaf version 0xc4 succeeds unexecuted", relay_error=ERR_LEAF_VERSION)
+
+        self.log.info("False final items of 1 and 520 bytes, with true items of the same length")
+        neg_zero_520 = bytes(519) + b"\x80"
+        true_520 = bytes(519) + b"\x01"
+        self.attempt("final", lambda tx, sp: [b"\x80"], ERR_EVAL_FALSE, "1-byte negative zero is false")
+        self.attempt("final", lambda tx, sp: [b"\x01"], None, "1-byte true item")
+        self.attempt("final", lambda tx, sp: [neg_zero_520], ERR_EVAL_FALSE, "520-byte negative zero is false")
+        self.attempt("final", lambda tx, sp: [true_520], None, "520-byte true item")
+
+        self.log.info("A signed annex with a nonzero payload byte")
+        annex = b"\x50\x01"
+        self.attempt("single", sig(a, "single", counter=sf_counter, annex=annex), None,
+                     "annex 50 01, signed over the annex", annex=annex)
+        self.attempt("single", sig(a, "single", counter=sf_counter), ERR_SIG,
+                     "annex 50 01, signed as if there were no annex", annex=annex)
+        self.attempt("single", sig(a, "single", counter=sf_counter, annex=b"\x50\x00"), ERR_SIG,
+                     "annex 50 01, signed over annex 50 00 of the same length", annex=annex)
+
+        self.log.info("OP_NUMEQUAL on different encodings of one number")
+        self.attempt("numeq", lambda tx, sp: [b"\x01", b"\x01\x00"], None, "OP_NUMEQUAL of 01 and 0100")
+        self.attempt("numeq", lambda tx, sp: [b"\x01", b"\x02"], ERR_EVAL_FALSE, "OP_NUMEQUAL of 01 and 02")
+        # Block validation does not set the minimal-data flag, so relay policy checks that case.
+        self.relay("numeq", lambda tx, sp: [b"\x01", b"\x01\x00"], False, "OP_NUMEQUAL of 01 and 0100 under the minimal-data flag",
+                   reason=ERR_SCRIPTNUM)
+
+        self.log.info("An empty key in OP_CHECKSIGADD")
+        self.attempt("empty_add", lambda tx, sp: [b""], ERR_EMPTY_PUBKEY, "OP_CHECKSIGADD, empty key, empty signature")
+        self.attempt("empty_add", lambda tx, sp: [b"\x01" * LARGE], ERR_EMPTY_PUBKEY, "OP_CHECKSIGADD, empty key, signature")
+
+        self.log.info("Mixed secp256k1 and SHRINCS keys in OP_CHECKSIGADD")
+
+        def mixed(shrincs_sig, schnorr_sig, swap=False):
+            def make(tx, sp):
+                s_a = shrincs_sig(tx, sp)
+                s_x = schnorr_sig(tx, sp)
+                return [s_x, s_a] if swap else [s_a, s_x]
+            return make
+        mixed_shrincs = lambda tx, sp: a.sign(self.sighash(tx, sp, "mixed_add"), counter=sf_counter)  # noqa: E731
+        mixed_schnorr = lambda tx, sp: sign_schnorr(sk, self.sighash(tx, sp, "mixed_add", key_version=0), bytes(32))  # noqa: E731
+        no_sig = lambda tx, sp: b""  # noqa: E731
+        self.attempt("mixed_add", mixed(mixed_shrincs, mixed_schnorr), None, "secp256k1 CHECKSIG then SHRINCS CHECKSIGADD, 2 of 2")
+        self.attempt("mixed_add", mixed(mixed_shrincs, mixed_schnorr, swap=True), ERR_SCHNORR_SIZE, "signatures in the wrong order")
+        self.attempt("mixed_add", mixed(no_sig, mixed_schnorr), ERR_EVAL_FALSE, "empty SHRINCS signature adds 0")
+        self.attempt("mixed_add", mixed(mixed_shrincs, no_sig), ERR_EVAL_FALSE, "empty secp256k1 signature leaves 0")
 
         self.log.info("Deployment inactive: leaf version 0xc2 succeeds unexecuted")
         self.restart_node(0, extra_args=["-testactivationheight=hashstone@100000"])
