@@ -263,7 +263,8 @@ TxValidationState ValidateInputsStandardness(const CTransaction& tx, const CCoin
     return state;
 }
 
-static_assert(MAX_STANDARD_TAPSCRIPT_C2_STACK_ITEM_SIZE == shrincs::SIGNATURE_SIZE_MAX + 1);
+// The relay cap must at least admit the largest SHRINCS signature plus its hash type byte.
+static_assert(MAX_STANDARD_TAPSCRIPT_C2_STACK_ITEM_SIZE >= shrincs::SIGNATURE_SIZE_MAX + 1);
 
 bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs)
 {
