@@ -81,11 +81,19 @@ BOOST_AUTO_TEST_CASE(pq_script_assets)
     for (const UniValue& test : tests.getValues()) {
         const std::string comment{test["comment"].get_str()};
         CMutableTransaction mtx;
-        SpanReader{ParseHex(test["tx"].get_str())} >> TX_NO_WITNESS(mtx);
+        const auto tx_bytes{TryParseHex<unsigned char>(test["tx"].get_str())};
+        BOOST_REQUIRE_MESSAGE(tx_bytes.has_value(), comment + ": invalid tx hex");
+        SpanReader tx_reader{*tx_bytes};
+        tx_reader >> TX_NO_WITNESS(mtx);
+        BOOST_REQUIRE_MESSAGE(tx_reader.empty(), comment + ": trailing bytes after tx");
         std::vector<CTxOut> prevouts;
         for (const UniValue& p : test["prevouts"].getValues()) {
             CTxOut txout;
-            SpanReader{ParseHex(p.get_str())} >> txout;
+            const auto prevout_bytes{TryParseHex<unsigned char>(p.get_str())};
+            BOOST_REQUIRE_MESSAGE(prevout_bytes.has_value(), comment + ": invalid prevout hex");
+            SpanReader prevout_reader{*prevout_bytes};
+            prevout_reader >> txout;
+            BOOST_REQUIRE_MESSAGE(prevout_reader.empty(), comment + ": trailing bytes after prevout");
             prevouts.push_back(txout);
         }
         BOOST_REQUIRE_EQUAL(prevouts.size(), mtx.vin.size());
