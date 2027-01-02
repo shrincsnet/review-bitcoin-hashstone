@@ -8,6 +8,7 @@
 #include <script/interpreter.h>
 #include <script/sigcache.h>
 #include <secp521r1.h>
+#include <secp521r1_extrakeys.h>
 #include <secp521r1_schnorrsig.h>
 #include <test/data/p521_schnorr_vectors.json.h>
 #include <test/util/json.h>
@@ -19,6 +20,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <span>
 #include <string>
 #include <vector>
@@ -115,6 +117,37 @@ BOOST_AUTO_TEST_CASE(bip_vectors)
     }
     BOOST_CHECK_EQUAL(msg32, 16U);
     BOOST_CHECK_EQUAL(valid, 2U);
+}
+
+// The keypair getters only copy bytes out of the keypair, so an output that overlaps the keypair
+// must still receive the original secret or public bytes.
+BOOST_AUTO_TEST_CASE(keypair_getters_overlapping_output)
+{
+    static_assert(sizeof(secp521r1_keypair) == 198);
+    static_assert(sizeof(secp521r1_pubkey) == 132);
+    secp521r1_keypair kp;
+    for (size_t i = 0; i < sizeof(kp.data); ++i) kp.data[i] = static_cast<unsigned char>(i + 1);
+    const secp521r1_keypair orig{kp};
+
+    // The secret output is the keypair's own secret bytes.
+    BOOST_CHECK(secp521r1_keypair_sec(secp521r1_context_static, kp.data, &kp) == 1);
+    BOOST_CHECK(std::equal(orig.data, orig.data + 66, kp.data));
+    BOOST_CHECK(std::equal(orig.data + 66, orig.data + 198, kp.data + 66));
+
+    // The public key output sits over the keypair's public half.
+    kp = orig;
+    secp521r1_pubkey* pub{reinterpret_cast<secp521r1_pubkey*>(kp.data + 66)};
+    BOOST_CHECK(secp521r1_keypair_pub(secp521r1_context_static, pub, &kp) == 1);
+    BOOST_CHECK(std::equal(orig.data + 66, orig.data + 198, pub->data));
+    BOOST_CHECK(std::equal(orig.data, orig.data + 66, kp.data));
+
+    // Separate outputs still work.
+    unsigned char sec[66];
+    secp521r1_pubkey pk;
+    BOOST_CHECK(secp521r1_keypair_sec(secp521r1_context_static, sec, &orig) == 1);
+    BOOST_CHECK(std::equal(orig.data, orig.data + 66, sec));
+    BOOST_CHECK(secp521r1_keypair_pub(secp521r1_context_static, &pk, &orig) == 1);
+    BOOST_CHECK(std::equal(orig.data + 66, orig.data + 198, pk.data));
 }
 
 BOOST_AUTO_TEST_CASE(p521_signature_cache)

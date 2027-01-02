@@ -64,18 +64,29 @@ int secp521r1_keypair_create(const secp521r1_context *ctx, secp521r1_keypair *ke
 int secp521r1_keypair_sec(const secp521r1_context *ctx, unsigned char *seckey66, const secp521r1_keypair *keypair) {
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(seckey66 != NULL);
-    memset(seckey66, 0, 66);
+    if (keypair == NULL) {
+        memset(seckey66, 0, 66);
+    }
     ARG_CHECK(keypair != NULL);
-    memcpy(seckey66, &keypair->data[0], 66);
+    /* memmove: seckey66 may overlap the keypair, so read before overwriting. */
+    memmove(seckey66, &keypair->data[0], 66);
     return 1;
 }
 
 int secp521r1_keypair_pub(const secp521r1_context *ctx, secp521r1_pubkey *pubkey, const secp521r1_keypair *keypair) {
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(pubkey != NULL);
-    memset(pubkey, 0, sizeof(*pubkey));
+    if (keypair == NULL) {
+        memset(pubkey, 0, sizeof(*pubkey));
+    }
     ARG_CHECK(keypair != NULL);
-    memcpy(pubkey->data, &keypair->data[66], 132);
+    {
+        /* pubkey may overlap the keypair, so copy the public half out first. */
+        unsigned char tmp[132];
+        memcpy(tmp, &keypair->data[66], 132);
+        memset(pubkey, 0, sizeof(*pubkey));
+        memcpy(pubkey->data, tmp, 132);
+    }
     return 1;
 }
 
