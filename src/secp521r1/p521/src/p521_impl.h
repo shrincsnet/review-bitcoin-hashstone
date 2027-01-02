@@ -608,8 +608,17 @@ int secp521r1_ecdsa_sign(const secp521r1_context *ctx, secp521r1_ecdsa_signature
     ARG_CHECK(seckey66 != NULL);
 
     ret = secp521r1_ecdsa_sign_inner(ctx, &r, &s, NULL, msghash64, seckey66, noncefp, noncedata);
-    /* r and s are already zeroed in constant time on failure, so save writes all zeros without branching. */
+    /* r and s are already zeroed in constant time on failure. An all-zero
+     * signature is accepted as r = s = 0 by the compact parser, so on failure
+     * overwrite the output with 0xFF bytes without branching on ret. */
     secp521r1_ecdsa_signature_save(signature, &r, &s);
+    {
+        size_t i;
+        const unsigned char fail_mask = (unsigned char)(0U - (unsigned int)(!ret));
+        for (i = 0; i < sizeof(signature->data); i++) {
+            signature->data[i] |= fail_mask;
+        }
+    }
     p521_scalar_clear(&r);
     p521_scalar_clear(&s);
     return ret;
