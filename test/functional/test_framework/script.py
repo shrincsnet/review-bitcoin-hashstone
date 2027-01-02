@@ -852,6 +852,7 @@ def TaprootSignatureMsg(txTo, spent_utxos, hash_type, input_index=0, *, scriptpa
         else:
             ss += bytes(0 for _ in range(32))
     if scriptpath:
+        assert isinstance(leaf_script, bytes)
         ss += TaggedHash("TapLeaf", bytes([leaf_ver]) + ser_string(leaf_script))
         ss += bytes([key_version])
         ss += codeseparator_pos.to_bytes(4, "little", signed=False)
