@@ -1,0 +1,377 @@
+finding_id	severity	finding_type	bucket	proposal_slug	reason
+FND-185972	informational	discrepancy	decision_issue	shrincs-python-reference-sync-policy	Regenerating vectors from a different specification revision is a design and compatibility choice. The keygen coverage gap depends on that choice, so the two findings are grouped.
+FND-186001	low	impl-bug	draft_pr	preserve-p2mr-witness-on-sign	These findings share one root cause in the same function. The fix is a one-line change plus tests, so they belong in one PR.
+FND-186062	informational	vector-gap	draft_pr	p521-schnorr-sync-json-vectors	A single clear stale-fixture fix, kept separate from the larger new-vector work so it can merge on its own.
+FND-186324	informational	vector-gap	draft_pr	c2-shrincs-signature-length-vectors	Both findings are small additions to the same c2 SHRINCS signature-length vectors, each independently verifiable.
+FND-186486	informational	vector-gap	draft_pr	shrincs-wots-c-counter-and-sum-vectors	All three findings concern the WOTS+C grinding and digit-sum path in one function group and one vector file; the docs/static_assert change is tiny and best reviewed alongside the vectors that exercise it.
+FND-186508	low	impl-bug	decision_issue	script-flag-monotonicity-p2mr	The fix either changes consensus-adjacent flag semantics or relaxes a documented invariant, so it is a policy choice rather than a clear edit.
+FND-186517	informational	vector-gap	draft_pr	p2mr-control-block-activation-vectors	All three findings concern P2MR structural validation rows in one generator and one corpus.
+FND-186555	low	impl-bug	decision_issue	psbtbumpfee-shrincs-signature-headroom	The fix implies a fee-estimation policy trade-off (overpaying versus underestimating) and possibly a new RPC parameter.
+FND-186592	informational	vector-gap	draft_pr	mempool-relay-and-mine-functional-tests	All three share the same gap (mempool-path coverage for new script types) and touch the same functional test files.
+FND-186596	informational	vector-gap	draft_pr	relay-policy-witness-boundary-tests	All five gaps are unambiguous test additions around the same policy function and the same two functional tests, so they fit one reviewable PR.
+FND-186658	informational	docs	decision_issue	vendored-libsecp521r1-coverage-and-docs	These are three informational gaps in the vendored library that all hinge on one policy question (who owns and tests the vendored code, and which configurations are supported), so they belong in one decision issue rather than separate PRs.
+FND-186766	informational	vector-gap	draft_pr	extend-shrincs-reference-vectors	All five findings are about one vector file and its single harness, so they are consolidated into one PR.
+FND-186819	informational	vector-gap	draft_pr	c2-sighash-codesep-vectors	Both are sighash-commitment vector gaps in the same files, so they are reviewed together.
+FND-186932	low	impl-bug	draft_pr	interpreter-sighash-c2-guards	Both are small, unambiguous guard changes in the same sighash code, and they can be checked with unit tests.
+FND-186986	informational	vector-gap	draft_pr	c2-functional-opcode-and-key-tests	Both findings are missing node-level functional tests for 0xc2 execution and share the same test infrastructure.
+FND-186992	informational	vector-gap	draft_pr	extend-shrincs-reference-vectors	All five findings are about one vector file and its single harness, so they are consolidated into one PR.
+FND-187145	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-187219	low	impl-bug	draft_pr	p2mr-py-validate-path-and-leaf-version	Both are small input-validation fixes in the same reference file with direct unit tests.
+FND-187235	informational	vector-gap	draft_pr	extend-shrincs-stateless-test-coverage	These are concrete, unambiguous edits to the same test file and vector file, and they are independently verifiable, so they form one PR.
+FND-187245	informational	impl-bug	draft_pr	bound-asset-test-input-index	A small harness fix in one function, independent of the vector-content PRs.
+FND-187248	informational	vector-gap	draft_pr	relay-policy-witness-boundary-tests	All five gaps are unambiguous test additions around the same policy function and the same two functional tests, so they fit one reviewable PR.
+FND-187262	informational	vector-gap	decision_issue	decide-c2-vector-file-ownership	The fix could be to load the BIP file directly, copy rows into the asset file, add interop profiles, or document the report as stale. That is a tooling and ownership decision.
+FND-187264	informational	vector-gap	draft_pr	extend-shrincs-reference-vectors	All five findings are about one vector file and its single harness, so they are consolidated into one PR.
+FND-187282	informational	discrepancy	dossier_only		Informational notes with no concrete fix; overlapping gaps are covered by the vector PRs.
+FND-187298	informational	vector-gap	draft_pr	p2mr-c2-push-limit-annex-vectors	These findings overlap and all concern P2MR 0xc2 script-size and annex coverage in the same generators and files.
+FND-187329	informational	discrepancy	dossier_only		Informational notes with no concrete fix; overlapping gaps are covered by the vector PRs.
+FND-187369	informational	vector-gap	draft_pr	p2mr-control-block-activation-vectors	All three findings concern P2MR structural validation rows in one generator and one corpus.
+FND-187375	low	discrepancy	decision_issue	stateless-shrincs-sse4-charge	Changing the charge constant is a policy/consensus design choice that affects the cost model, signature-cache behavior and block-worst-case; a documentation-only fix is also an option, so a decision is needed first.
+FND-187402	informational	docs	draft_pr	bip360-spec-clarifications	Both findings are documentation edits to the same BIP 360 leaf/output rules section and are reviewable together; the documented flag behavior follows the existing implementation rather than a new design.
+FND-187427	informational	vector-gap	draft_pr	add-p2mr-c2-vectors	These findings all cover the P2MR spending path and can use the same helpers.
+FND-187440	informational	vector-gap	draft_pr	p2mr-c2-push-limit-annex-vectors	These findings overlap and all concern P2MR 0xc2 script-size and annex coverage in the same generators and files.
+FND-187553	informational	vector-gap	draft_pr	pubkey-length-dispatch-vectors	Same dispatch logic and vector files; each addition is an unambiguous data or test change.
+FND-187587	informational	vector-gap	draft_pr	add-c2-checksig-key-type-vectors	All four gaps are in how checksig opcodes handle key types and signatures, and they touch the same vector files.
+FND-187588	informational	vector-gap	draft_pr	bip360-spending-vector-coverage	All findings are additive test-vector rows for the same P2MR spending vector set with a clear, unit-testable outcome; one PR avoids five overlapping vector regenerations.
+FND-187608	informational	vector-gap	draft_pr	expand-p2mr-sighash-keyversion-tests	All four findings are missing P2MR test coverage in the same file and helper set, with an unambiguous test-only fix, so they belong in one PR.
+FND-187634	informational	vector-gap	draft_pr	expand-p2mr-sighash-keyversion-tests	All four findings are missing P2MR test coverage in the same file and helper set, with an unambiguous test-only fix, so they belong in one PR.
+FND-187662	informational	vector-gap	draft_pr	expand-p2mr-sighash-keyversion-tests	All four findings are missing P2MR test coverage in the same file and helper set, with an unambiguous test-only fix, so they belong in one PR.
+FND-187690	low	impl-bug	draft_pr	psbt-precomputed-data-freshness	Both findings concern stale or missing precomputed data in psbt.cpp verification and have concrete, testable fixes.
+FND-187755	informational	vector-gap	decision_issue	p521-test-infrastructure-scope	This is a build, CI-cost and ownership decision, not a self-contained edit, and the right answer depends on how the vendored library is maintained.
+FND-187816	informational	vector-gap	draft_pr	c2-functional-opcode-and-key-tests	Both findings are missing node-level functional tests for 0xc2 execution and share the same test infrastructure.
+FND-187846	informational	vector-gap	draft_pr	expand-p2mr-sighash-keyversion-tests	All four findings are missing P2MR test coverage in the same file and helper set, with an unambiguous test-only fix, so they belong in one PR.
+FND-188581	informational	vector-gap	draft_pr	c2-leaf-script-edge-vectors	All four concern the same interpreter region (0xc2 EvalScript/pre-scan) and the same two test files.
+FND-188649	low	impl-bug	draft_pr	dummy-checker-p521-shrincs	This is a specific, small, unit-testable code fix in one class.
+FND-188886	informational	discrepancy	decision_issue	c2-cost-model-bounds	Both findings need an upstream policy or consensus-parameter choice (charge value, claim scope, or implementation change) and depend on new measurements, so they are not simple PRs.
+FND-188980	informational	vector-gap	draft_pr	add-p2mr-c2-vectors	These findings all cover the P2MR spending path and can use the same helpers.
+FND-189076	informational	vector-gap	draft_pr	add-shrincs-size-and-bound-vectors	All four findings add SHRINCS signature-shape and charging vectors in the same vector files and can be reviewed together.
+FND-189161	informational	vector-gap	draft_pr	c2-op-success-vectors	All three findings concern OP_SUCCESSx behaviour and share the same vector files and functional tests.
+FND-189181	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-189226	low	impl-bug	draft_pr	interpreter-sighash-c2-guards	Both are small, unambiguous guard changes in the same sighash code, and they can be checked with unit tests.
+FND-189368	informational	vector-gap	draft_pr	p2mr-address-descriptor-tests	Both findings are missing address/descriptor round-trip coverage for the same output type and fit one test-only PR.
+FND-189375	low	impl-bug	draft_pr	p521-ecmult-and-tweak-mul-hardening	Both are small, specific fixes in the P-521 group and key code, with no policy question. Both can be tested with unit tests.
+FND-189494	informational	vector-gap	decision_issue	decide-c2-vector-file-ownership	The fix could be to load the BIP file directly, copy rows into the asset file, add interop profiles, or document the report as stale. That is a tooling and ownership decision.
+FND-189509	low	discrepancy	decision_issue	stateless-shrincs-sse4-charge	Changing the charge constant is a policy/consensus design choice that affects the cost model, signature-cache behavior and block-worst-case; a documentation-only fix is also an option, so a decision is needed first.
+FND-189518	informational	vector-gap	draft_pr	c2-checksigadd-vectors	Both findings are OP_CHECKSIGADD edge cases that can share the same test scaffolding.
+FND-189537	informational	vector-gap	draft_pr	p2mr-control-block-and-annex-tests	All three findings extend feature_p2mr.py control-block/annex coverage; one cohesive test PR.
+FND-189640	informational	vector-gap	draft_pr	p2mr-control-block-and-annex-tests	All three findings extend feature_p2mr.py control-block/annex coverage; one cohesive test PR.
+FND-189703	informational	docs	draft_pr	p521-schnorr-document-zero-challenge	A tiny docs-only change with a clear edit; separate from the vector PR because it touches only the spec text.
+FND-189724	informational	vector-gap	draft_pr	p2mr-control-block-and-annex-tests	All three findings extend feature_p2mr.py control-block/annex coverage; one cohesive test PR.
+FND-189811	informational	vector-gap	draft_pr	c2-sighash-codesep-vectors	Both are sighash-commitment vector gaps in the same files, so they are reviewed together.
+FND-189817	informational	vector-gap	draft_pr	bip360-spending-vector-coverage	All findings are additive test-vector rows for the same P2MR spending vector set with a clear, unit-testable outcome; one PR avoids five overlapping vector regenerations.
+FND-189846	informational	vector-gap	draft_pr	c2-op-success-vectors	All three findings concern OP_SUCCESSx behaviour and share the same vector files and functional tests.
+FND-189908	informational	vector-gap	draft_pr	script-asset-harness-hygiene	Small, unambiguous fixes in the shared test harness, grouped to avoid several tiny PRs.
+FND-189962	informational	vector-gap	draft_pr	p521-library-test-gaps	Test-only additions in the same vendored library with clear oracles.
+FND-189972	informational	vector-gap	draft_pr	c2-shrincs-signature-length-vectors	Both findings are small additions to the same c2 SHRINCS signature-length vectors, each independently verifiable.
+FND-190003	informational	vector-gap	decision_issue	c2-vector-export-and-limit-cases	Changing normative shared vectors is a policy and compatibility decision, not just a test edit. The three findings share that question, so grouping them avoids three separate threads.
+FND-190045	informational	vector-gap	draft_pr	leaf-c2-budget-boundary-vectors	A single focused vector addition that covers one rule family.
+FND-190063	informational	vector-gap	draft_pr	c2-leaf-script-edge-vectors	All four concern the same interpreter region (0xc2 EvalScript/pre-scan) and the same two test files.
+FND-190068	informational	vector-gap	draft_pr	shrincs-wots-c-counter-and-sum-vectors	All three findings concern the WOTS+C grinding and digit-sum path in one function group and one vector file; the docs/static_assert change is tiny and best reviewed alongside the vectors that exercise it.
+FND-190079	informational	vector-gap	decision_issue	vector-corpus-policy	Both findings ask who owns the vector corpus and what the harness must enforce. They need a maintainer policy choice before code is written.
+FND-190246	informational	impl-bug	draft_pr	p2mr-py-validate-path-and-leaf-version	Both are small input-validation fixes in the same reference file with direct unit tests.
+FND-190634	informational	vector-gap	draft_pr	c2-checksigadd-vectors	Both findings are OP_CHECKSIGADD edge cases that can share the same test scaffolding.
+FND-190648	informational	vector-gap	draft_pr	relay-policy-witness-boundary-tests	All five gaps are unambiguous test additions around the same policy function and the same two functional tests, so they fit one reviewable PR.
+FND-190670	low	impl-bug	draft_pr	p521-ecmult-and-tweak-mul-hardening	Both are small, specific fixes in the P-521 group and key code, with no policy question. Both can be tested with unit tests.
+FND-190688	informational	vector-gap	draft_pr	c2-leaf-script-edge-vectors	All four concern the same interpreter region (0xc2 EvalScript/pre-scan) and the same two test files.
+FND-190764	informational	vector-gap	draft_pr	pubkey-length-dispatch-vectors	Same dispatch logic and vector files; each addition is an unambiguous data or test change.
+FND-191011	informational	vector-gap	draft_pr	c2-sigops-budget-vectors	Both findings are budget-charge boundary vectors in the same files and replay harness.
+FND-191213	informational	discrepancy	dossier_only		All three are informational discrepancies with no actionable fix and little value as separate PRs.
+FND-191251	informational	vector-gap	draft_pr	script-asset-harness-hygiene	Small, unambiguous fixes in the shared test harness, grouped to avoid several tiny PRs.
+FND-191313	low	impl-bug	draft_pr	p521-generator-bounds-and-u128-add	All three findings sit in the generator and its emitted headers. One regeneration covers them and keeps the generated output reviewable in a single place.
+FND-191435	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-191583	informational	vector-gap	decision_issue	vendored-libsecp521r1-coverage-and-docs	These are three informational gaps in the vendored library that all hinge on one policy question (who owns and tests the vendored code, and which configurations are supported), so they belong in one decision issue rather than separate PRs.
+FND-191669	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-191803	informational	vector-gap	draft_pr	p2mr-output-policy-and-rpc-tests	All four are deterministic output-format and classification tests for the same output type, touching a small set of test files.
+FND-192083	informational	vector-gap	draft_pr	p2mr-control-block-activation-vectors	All three findings concern P2MR structural validation rows in one generator and one corpus.
+FND-192146	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-192321	informational	vector-gap	draft_pr	c2-sigops-budget-vectors	Both findings are budget-charge boundary vectors in the same files and replay harness.
+FND-192331	informational	vector-gap	draft_pr	c2-signature-rejection-vectors	All three add negative or missing signature-verification vectors for leaf 0xc2 in the same files and generators.
+FND-192346	informational	vector-gap	draft_pr	c2-op-success-vectors	All three findings concern OP_SUCCESSx behaviour and share the same vector files and functional tests.
+FND-192496	informational	vector-gap	draft_pr	shrincs-key-context-and-disabled-root-tests	These findings all concern shrincs::Verify's front-end input validation (key shape, context bounds), tested by the same unit test and vector file, and are independent of the signature internals.
+FND-192550	informational	vector-gap	draft_pr	c2-signature-budget-vectors	All four findings add rows to the same vector files and test script for signature-check budgeting and signature-size boundaries, so they fit one reviewable PR.
+FND-192588	informational	vector-gap	draft_pr	relay-policy-witness-boundary-tests	All five gaps are unambiguous test additions around the same policy function and the same two functional tests, so they fit one reviewable PR.
+FND-192589	informational	docs	draft_pr	bip360-spec-clarifications	Both findings are documentation edits to the same BIP 360 leaf/output rules section and are reviewable together; the documented flag behavior follows the existing implementation rather than a new design.
+FND-192602	informational	vector-gap	draft_pr	p2mr-output-policy-and-rpc-tests	All four are deterministic output-format and classification tests for the same output type, touching a small set of test files.
+FND-192604	informational	vector-gap	draft_pr	hashstone-activation-boundary-tests	Both findings target the activation boundary tests; a single test-only PR.
+FND-192768	informational	discrepancy	dossier_only		Both findings say no code change applies; they record verified boundaries and a difference from a draft that this branch replaces.
+FND-192770	low	impl-bug	draft_pr	psbt-p2mr-sighash-default	A single-function change with a clear fix and unit-testable behaviour.
+FND-192875	informational	vector-gap	draft_pr	c2-script-semantics-vectors	These are independent test-only additions to the same vector files and functional test, none of which needs a design decision.
+FND-192883	informational	vector-gap	decision_issue	c2-vector-export-and-limit-cases	Changing normative shared vectors is a policy and compatibility decision, not just a test edit. The three findings share that question, so grouping them avoids three separate threads.
+FND-192903	low	discrepancy	decision_issue	shrincs-cost-model-platform-assumptions	Both involve which platforms the cost model must hold on and which fix (re-pricing, wide-compare code, or documented caveat) is acceptable, which are maintainer policy choices.
+FND-192970	low	impl-bug	draft_pr	kernel-p2mr-c2-flags	This is a specific, testable bug fix in one subsystem.
+FND-193026	informational	vector-gap	draft_pr	c2-script-semantics-vectors	These are independent test-only additions to the same vector files and functional test, none of which needs a design decision.
+FND-193038	informational	vector-gap	draft_pr	p2mr-output-policy-and-rpc-tests	All four are deterministic output-format and classification tests for the same output type, touching a small set of test files.
+FND-193103	informational	vector-gap	draft_pr	c2-script-semantics-vectors	These are independent test-only additions to the same vector files and functional test, none of which needs a design decision.
+FND-193121	informational	vector-gap	draft_pr	c2-signature-rejection-vectors	All three add negative or missing signature-verification vectors for leaf 0xc2 in the same files and generators.
+FND-193148	informational	vector-gap	draft_pr	add-equalverify-large-item-benchmark	This is a self-contained, independently reviewable benchmark addition.
+FND-193189	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-193196	informational	discrepancy	dossier_only		Both findings say no code change applies; they record verified boundaries and a difference from a draft that this branch replaces.
+FND-193282	informational	vector-gap	draft_pr	c2-stack-op-and-exec-data-tests	Both findings extend the same large_stack_item_tests differential test.
+FND-193336	low	discrepancy	decision_issue	shrincs-cost-model-platform-assumptions	Both involve which platforms the cost model must hold on and which fix (re-pricing, wide-compare code, or documented caveat) is acceptable, which are maintainer policy choices.
+FND-193349	informational	vector-gap	draft_pr	shrincs-key-context-and-disabled-root-tests	These findings all concern shrincs::Verify's front-end input validation (key shape, context bounds), tested by the same unit test and vector file, and are independent of the signature internals.
+FND-193392	informational	vector-gap	draft_pr	c2-stack-op-and-exec-data-tests	Both findings extend the same large_stack_item_tests differential test.
+FND-193436	informational	vector-gap	decision_issue	p521-schnorr-batch-vectors-design	The fix hint offers two incompatible formats (explicit weights or a defined derivation). Upstream should choose before anyone writes vectors. Coverage is wanted either way: a valid batch, u = 1, an invalid triple at position 1, a cancelling pair rejected when a_2 != 1, duplicate triples, and s_i = 0.
+FND-193444	informational	vector-gap	draft_pr	shrincs-leaf-index-boundary-vectors	All three findings are about the same verification subsystem (fxmss leaf index handling) and the same vector file, and a single vector generator serves them, so they form one reviewable data-and-test PR.
+FND-193477	informational	impl-bug	draft_pr	fix-flaky-tapscript-c2-bip340-size-test	A specific, small, verifiable test fix for a real flake, so a standalone draft PR.
+FND-193529	informational	vector-gap	draft_pr	p2mr-consensus-edge-case-tests	All five are concrete test-only additions to the same P2MR/witness verification path with no design question; they are best reviewed together.
+FND-193548	informational	vector-gap	decision_issue	c2-vector-export-and-limit-cases	Changing normative shared vectors is a policy and compatibility decision, not just a test edit. The three findings share that question, so grouping them avoids three separate threads.
+FND-193579	low	impl-bug	decision_issue	combinerawtransaction-p2mr-witness	The bug is real, but the fix touches the shared signing API (DataFromTransaction, MergeSignatureData, ProduceSignature) and has several valid designs, so maintainers should pick one first.
+FND-193649	informational	vector-gap	draft_pr	c2-script-semantics-vectors	These are independent test-only additions to the same vector files and functional test, none of which needs a design decision.
+FND-193687	informational	vector-gap	draft_pr	pubkey-length-dispatch-vectors	Same dispatch logic and vector files; each addition is an unambiguous data or test change.
+FND-193907	informational	vector-gap	draft_pr	hashstone-activation-boundary-tests	Both findings target the activation boundary tests; a single test-only PR.
+FND-193924	informational	docs	decision_issue	p2mr-funding-reorg-guidance	The wording involves a policy choice about recommended depth and tone, so maintainers should settle it before a text PR is written.
+FND-193974	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-194034	informational	vector-gap	draft_pr	extend-shrincs-stateless-test-coverage	These are concrete, unambiguous edits to the same test file and vector file, and they are independently verifiable, so they form one PR.
+FND-194095	informational	vector-gap	decision_issue	vector-corpus-policy	Both findings ask who owns the vector corpus and what the harness must enforce. They need a maintainer policy choice before code is written.
+FND-194168	informational	discrepancy	dossier_only		Informational notes with no concrete fix; overlapping gaps are covered by the vector PRs.
+FND-194406	informational	vector-gap	draft_pr	shrincs-leaf-index-boundary-vectors	All three findings are about the same verification subsystem (fxmss leaf index handling) and the same vector file, and a single vector generator serves them, so they form one reviewable data-and-test PR.
+FND-194428	informational	vector-gap	draft_pr	c2-signature-budget-vectors	All four findings add rows to the same vector files and test script for signature-check budgeting and signature-size boundaries, so they fit one reviewable PR.
+FND-194609	low	impl-bug	draft_pr	p521-diagnostics-missing-data-and-selftest	Both are small P-521 diagnostics fixes with deterministic behaviour. The log-line change is low severity but cheap.
+FND-194715	informational	vector-gap	draft_pr	c2-signature-budget-vectors	All four findings add rows to the same vector files and test script for signature-check budgeting and signature-size boundaries, so they fit one reviewable PR.
+FND-194798	informational	vector-gap	draft_pr	c2-signature-budget-vectors	All four findings add rows to the same vector files and test script for signature-check budgeting and signature-size boundaries, so they fit one reviewable PR.
+FND-194883	informational	vector-gap	draft_pr	p2mr-consensus-edge-case-tests	All five are concrete test-only additions to the same P2MR/witness verification path with no design question; they are best reviewed together.
+FND-195124	informational	docs	draft_pr	bip-policy-annex-and-unknown-key-docs	Both are small documentation edits to the same Policy section that bring the text in line with existing reference-implementation behavior.
+FND-195165	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-195358	informational	discrepancy	dossier_only		All three are informational discrepancies with no actionable fix and little value as separate PRs.
+FND-195500	informational	vector-gap	draft_pr	add-shrincs-size-and-bound-vectors	All four findings add SHRINCS signature-shape and charging vectors in the same vector files and can be reviewed together.
+FND-195538	low	discrepancy	decision_issue	c2-cost-model-bounds	Both findings need an upstream policy or consensus-parameter choice (charge value, claim scope, or implementation change) and depend on new measurements, so they are not simple PRs.
+FND-195690	informational	discrepancy	draft_pr	p521-generator-bounds-and-u128-add	All three findings sit in the generator and its emitted headers. One regeneration covers them and keeps the generated output reviewable in a single place.
+FND-195712	informational	vector-gap	decision_issue	vendored-libsecp521r1-coverage-and-docs	These are three informational gaps in the vendored library that all hinge on one policy question (who owns and tests the vendored code, and which configurations are supported), so they belong in one decision issue rather than separate PRs.
+FND-195730	informational	vector-gap	draft_pr	p521-generator-bounds-and-u128-add	All three findings sit in the generator and its emitted headers. One regeneration covers them and keeps the generated output reviewable in a single place.
+FND-195736	informational	discrepancy	decision_issue	decide-c2-cost-model-claims	Each choice (change a consensus charge, change a text claim, or change the allocation strategy) is a design or policy decision. Code should not be written until maintainers pick one.
+FND-195747	low	impl-bug	draft_pr	psbt-precomputed-data-freshness	Both findings concern stale or missing precomputed data in psbt.cpp verification and have concrete, testable fixes.
+FND-195845	informational	vector-gap	draft_pr	mempool-relay-and-mine-functional-tests	All three share the same gap (mempool-path coverage for new script types) and touch the same functional test files.
+FND-195961	informational	discrepancy	decision_issue	decide-c2-cost-model-claims	Each choice (change a consensus charge, change a text claim, or change the allocation strategy) is a design or policy decision. Code should not be written until maintainers pick one.
+FND-196019	informational	impl-bug	draft_pr	p521-diagnostics-missing-data-and-selftest	Both are small P-521 diagnostics fixes with deterministic behaviour. The log-line change is low severity but cheap.
+FND-196025	informational	vector-gap	draft_pr	strict-hex-parsing-in-shrincs-p521-tests	A small, self-contained test hygiene fix in two test files with one mechanism.
+FND-196114	informational	vector-gap	draft_pr	bip360-spending-vector-coverage	All findings are additive test-vector rows for the same P2MR spending vector set with a clear, unit-testable outcome; one PR avoids five overlapping vector regenerations.
+FND-196409	informational	vector-gap	draft_pr	add-shrincs-size-and-bound-vectors	All four findings add SHRINCS signature-shape and charging vectors in the same vector files and can be reviewed together.
+FND-196447	informational	vector-gap	draft_pr	extend-shrincs-reference-vectors	All five findings are about one vector file and its single harness, so they are consolidated into one PR.
+FND-196453	informational	vector-gap	draft_pr	p521-schnorr-more-vectors	All six findings extend the same generator, CSV and differential script and are best reviewed as one vector-expansion PR.
+FND-196485	informational	vector-gap	draft_pr	p2mr-consensus-edge-case-tests	All five are concrete test-only additions to the same P2MR/witness verification path with no design question; they are best reviewed together.
+FND-196518	informational	vector-gap	draft_pr	shrincs-leaf-index-boundary-vectors	All three findings are about the same verification subsystem (fxmss leaf index handling) and the same vector file, and a single vector generator serves them, so they form one reviewable data-and-test PR.
+FND-196616	informational	vector-gap	draft_pr	preserve-p2mr-witness-on-sign	These findings share one root cause in the same function. The fix is a one-line change plus tests, so they belong in one PR.
+FND-196672	informational	vector-gap	dossier_only		Unreachable internal boundary with no known wrong output; documented in the dossier only.
+FND-196735	informational	impl-bug	draft_pr	script-asset-harness-hygiene	Small, unambiguous fixes in the shared test harness, grouped to avoid several tiny PRs.
+FND-196745	informational	vector-gap	draft_pr	add-c2-script-parsing-limit-vectors	All four findings are script-level parsing and validation edge cases and fit one vector and test addition.
+FND-196756	informational	vector-gap	draft_pr	add-shrincs-size-and-bound-vectors	All four findings add SHRINCS signature-shape and charging vectors in the same vector files and can be reviewed together.
+FND-196758	low	discrepancy	decision_issue	bech32-encode-length-contract	Changing the Encode signature and failure behaviour is an API decision, and a documentation-only fix is a valid alternative.
+FND-196760	informational	vector-gap	draft_pr	p521-library-test-gaps	Test-only additions in the same vendored library with clear oracles.
+FND-196772	informational	docs	draft_pr	bip-policy-annex-and-unknown-key-docs	Both are small documentation edits to the same Policy section that bring the text in line with existing reference-implementation behavior.
+FND-196782	informational	vector-gap	draft_pr	add-c2-script-parsing-limit-vectors	All four findings are script-level parsing and validation edge cases and fit one vector and test addition.
+FND-196791	informational	vector-gap	draft_pr	add-c2-sigmsg-and-multi-input-vectors	Both findings are about signature-message inputs (transaction-level fields and multi-input hash sharing) and share the same fixtures.
+FND-197123	informational	vector-gap	draft_pr	mempool-relay-and-mine-functional-tests	All three share the same gap (mempool-path coverage for new script types) and touch the same functional test files.
+FND-197129	low	impl-bug	decision_issue	assetdump-concurrent-writer-policy	Both fixes change the dump workflow and contributor tooling, so a maintainer choice is needed first.
+FND-197220	informational	docs	draft_pr	fix-c2-test-docstring-key-sizes	A comment-only edit, unambiguous and independently reviewable.
+FND-197370	low	impl-bug	decision_issue	bump-fee-final-tx-bip125-check	The fix hint offers two different behaviors, so maintainers should choose before code is written. It is also the only non-test finding in the batch.
+FND-197397	low	impl-bug	draft_pr	reject-unknown-size-in-bumpfee	Specific, small, unit-testable fix in one function.
+FND-197551	low	impl-bug	draft_pr	preserve-p2mr-witness-on-sign	These findings share one root cause in the same function. The fix is a one-line change plus tests, so they belong in one PR.
+FND-197584	informational	vector-gap	draft_pr	p2mr-output-policy-and-rpc-tests	All four are deterministic output-format and classification tests for the same output type, touching a small set of test files.
+FND-197652	informational	vector-gap	decision_issue	library-boundary-contracts	Both findings are about the contract at a library boundary. The fix depends on a maintainer choice (document or change behaviour, hide or prefix symbols), so no code should be written before the decision.
+FND-197786	informational	vector-gap	draft_pr	bip360-spending-vector-coverage	All findings are additive test-vector rows for the same P2MR spending vector set with a clear, unit-testable outcome; one PR avoids five overlapping vector regenerations.
+FND-197920	informational	vector-gap	draft_pr	p521-library-test-gaps	Test-only additions in the same vendored library with clear oracles.
+FND-198102	informational	vector-gap	draft_pr	shrincs-key-context-and-disabled-root-tests	These findings all concern shrincs::Verify's front-end input validation (key shape, context bounds), tested by the same unit test and vector file, and are independent of the signature internals.
+FND-198162	informational	vector-gap	draft_pr	p2mr-consensus-edge-case-tests	All five are concrete test-only additions to the same P2MR/witness verification path with no design question; they are best reviewed together.
+FND-198183	informational	vector-gap	draft_pr	bip360-spending-vector-coverage	All findings are additive test-vector rows for the same P2MR spending vector set with a clear, unit-testable outcome; one PR avoids five overlapping vector regenerations.
+FND-198474	low	impl-bug	draft_pr	deployment-name-validation-tests	Both findings concern deployment-name handling and are covered by one small PR.
+FND-198616	informational	vector-gap	draft_pr	add-p2mr-c2-vectors	These findings all cover the P2MR spending path and can use the same helpers.
+FND-198823	informational	vector-gap	draft_pr	c2-signature-rejection-vectors	All three add negative or missing signature-verification vectors for leaf 0xc2 in the same files and generators.
+FND-198939	informational	vector-gap	draft_pr	shrincs-verify-all-sha256-implementations	A distinct test-infrastructure change affecting one test file, independent of the vector content PRs.
+FND-198969	informational	vector-gap	draft_pr	p2mr-address-descriptor-tests	Both findings are missing address/descriptor round-trip coverage for the same output type and fit one test-only PR.
+FND-198999	informational	vector-gap	draft_pr	add-c2-checksig-key-type-vectors	All four gaps are in how checksig opcodes handle key types and signatures, and they touch the same vector files.
+FND-199211	informational	vector-gap	draft_pr	p2mr-consensus-edge-case-tests	All five are concrete test-only additions to the same P2MR/witness verification path with no design question; they are best reviewed together.
+FND-199222	informational	vector-gap	draft_pr	deployment-name-validation-tests	Both findings concern deployment-name handling and are covered by one small PR.
+FND-199233	informational	docs	draft_pr	addresstype-witnessunknown-comment	A one-line, unambiguous documentation fix.
+FND-199350	informational	discrepancy	decision_issue	script-flag-monotonicity-p2mr	The fix either changes consensus-adjacent flag semantics or relaxes a documented invariant, so it is a policy choice rather than a clear edit.
+FND-199354	informational	vector-gap	draft_pr	add-c2-checksig-key-type-vectors	All four gaps are in how checksig opcodes handle key types and signatures, and they touch the same vector files.
+FND-199376	informational	docs	draft_pr	shrincs-wots-c-counter-and-sum-vectors	All three findings concern the WOTS+C grinding and digit-sum path in one function group and one vector file; the docs/static_assert change is tiny and best reviewed alongside the vectors that exercise it.
+FND-199541	informational	discrepancy	dossier_only		All three are informational discrepancies with no actionable fix and little value as separate PRs.
+FND-199555	informational	vector-gap	draft_pr	add-c2-script-parsing-limit-vectors	All four findings are script-level parsing and validation edge cases and fit one vector and test addition.
+FND-199661	informational	vector-gap	draft_pr	c2-leaf-script-edge-vectors	All four concern the same interpreter region (0xc2 EvalScript/pre-scan) and the same two test files.
+FND-199873	informational	vector-gap	draft_pr	add-c2-script-parsing-limit-vectors	All four findings are script-level parsing and validation edge cases and fit one vector and test addition.
+FND-199934	low	impl-bug	draft_pr	kernel-depends-on-p521	A single-line, unambiguous build fix.
+FND-200142	informational	vector-gap	draft_pr	wallet-migration-p2mr-watchonly-test	A concrete, isolated functional test addition touching a single file.
+FND-200284	informational	vector-gap	decision_issue	p2mr-depth-zero-unknown-leaf-discourage	Adding the vector forces a choice between two implementations' differing outcomes. That is a spec and policy question, not a purely mechanical test addition.
+FND-200398	informational	impl-bug	draft_pr	assetdump-validate-before-truncate	A specific, unambiguous, independently verifiable fix to one helper function. It has no design question, so it is a draft PR. It stays separate from the P2MR vector work because it touches a different subsystem and is reviewed differently.
+FND-200415	informational	vector-gap	draft_pr	add-c2-sigmsg-and-multi-input-vectors	Both findings are about signature-message inputs (transaction-level fields and multi-input hash sharing) and share the same fixtures.
+FND-201828	informational	vector-gap	draft_pr	shrincs-signature-size-all-indicators	Single-finding but a clearly specific, independently reviewable test addition with a unique file focus (signature size).
+FND-201896	informational	vector-gap	decision_issue	shrincs-python-reference-sync-policy	Regenerating vectors from a different specification revision is a design and compatibility choice. The keygen coverage gap depends on that choice, so the two findings are grouped.
+FND-202394	informational	vector-gap	draft_pr	add-c2-checksig-key-type-vectors	All four gaps are in how checksig opcodes handle key types and signatures, and they touch the same vector files.
+FND-202584	informational	discrepancy	decision_issue	decide-c2-cost-model-claims	Each choice (change a consensus charge, change a text claim, or change the allocation strategy) is a design or policy decision. Code should not be written until maintainers pick one.
+FND-202588	informational	vector-gap	draft_pr	extend-shrincs-stateless-test-coverage	These are concrete, unambiguous edits to the same test file and vector file, and they are independently verifiable, so they form one PR.
+FND-202739	informational	discrepancy	draft_pr	extend-shrincs-reference-vectors	All five findings are about one vector file and its single harness, so they are consolidated into one PR.
+FND-204980	informational	vector-gap	draft_pr	relay-policy-witness-boundary-tests	All five gaps are unambiguous test additions around the same policy function and the same two functional tests, so they fit one reviewable PR.
+FND-243267	informational	vector-gap	draft_pr	odd-parity-taproot-c2-tests	A concrete, independently reviewable test change with one root cause.
+FND-251858	low	impl-bug	decision_issue	library-boundary-contracts	Both findings are about the contract at a library boundary. The fix depends on a maintainer choice (document or change behaviour, hide or prefix symbols), so no code should be written before the decision.
+FND-265875	low	discrepancy	decision_issue	sharedstackitem-refcount-performance	The answer depends on a design and performance-methodology choice and on how the BIP bound is defined, so it is not a single clear edit.
+FND-268025	low	impl-bug	draft_pr	fuzz-shared-stack-altstack-guard	This is a specific, independently reviewable fuzz-harness fix.
+FND-269893	informational	vector-gap	draft_pr	pq-assets-p521-key-sig-vectors	All four findings are P-521 and cross-key-type vector gaps in the same asset file, so they form one theme-based PR.
+FND-272118	low	impl-bug	draft_pr	psbt-p2mr-utxo-validation	The edit is specific and unit-testable, and it touches 2 source files.
+FND-272571	low	impl-bug	draft_pr	sigcache-size-check-and-epoch-overflow	Both are small, unambiguous bugs in the signature cache code with a straightforward fix and test, so they fit one PR.
+FND-273611	informational	vector-gap	draft_pr	hashstone-activation-test-assertions	All three are functional-test coverage gaps around activation behavior in the same area.
+FND-274838	medium	discrepancy	decision_issue	p2mr-0xc0-shrincs-leaf-policy	The fix changes the leaf-version scheme and has compatibility and migration consequences for existing outputs, so maintainers must decide before anyone writes code.
+FND-275547	informational	discrepancy	decision_issue	shrincs-test-vector-counter-policy	The fix depends on whether vector authors want deliberate reuse for coverage or want to enforce one-time-signature hygiene, and it also affects the signer API. That is an upstream policy choice made before any regeneration.
+FND-275991	low	discrepancy	decision_issue	c2-cross-fork-compatibility	These are policy and architecture choices (leaf version allocation, signing context, key-type placement) that need an upstream decision before any code or spec text is written.
+FND-276229	informational	impl-bug	dossier_only		The finding is informational and concerns a hypothetical constant change, so it needs no PR or Issue.
+FND-279515	informational	vector-gap	draft_pr	p2mr-c2-push-limit-annex-vectors	These findings overlap and all concern P2MR 0xc2 script-size and annex coverage in the same generators and files.
+FND-279620	informational	vector-gap	draft_pr	pq-assets-stack-p2sh-cleanstack-vectors	These four findings extend the same shared asset file with structural, non-P-521-specific vectors, so they fit one reviewable change.
+FND-279711	medium	discrepancy	decision_issue	c2-cross-fork-compatibility	These are policy and architecture choices (leaf version allocation, signing context, key-type placement) that need an upstream decision before any code or spec text is written.
+FND-282608	low	discrepancy	decision_issue	shrincs-test-vector-counter-policy	The fix depends on whether vector authors want deliberate reuse for coverage or want to enforce one-time-signature hygiene, and it also affects the signer API. That is an upstream policy choice made before any regeneration.
+FND-285349	informational	vector-gap	draft_pr	pq-assets-stack-p2sh-cleanstack-vectors	These four findings extend the same shared asset file with structural, non-P-521-specific vectors, so they fit one reviewable change.
+FND-285423	informational	vector-gap	draft_pr	c2-script-asset-budget-edge-vectors	Both findings are about script-level validation-budget vectors in the same asset file and generator.
+FND-286504	low	discrepancy	draft_pr	sigcache-size-check-and-epoch-overflow	Both are small, unambiguous bugs in the signature cache code with a straightforward fix and test, so they fit one PR.
+FND-286646	informational	vector-gap	draft_pr	pq-assets-stack-p2sh-cleanstack-vectors	These four findings extend the same shared asset file with structural, non-P-521-specific vectors, so they fit one reviewable change.
+FND-286770	informational	vector-gap	draft_pr	shrincs-vector-depth-coverage	All three are test-data additions in the same two files for the SHRINCS verifier.
+FND-287204	informational	vector-gap	draft_pr	pq-assets-p521-key-sig-vectors	All four findings are P-521 and cross-key-type vector gaps in the same asset file, so they form one theme-based PR.
+FND-287332	informational	vector-gap	draft_pr	pq-assets-p521-key-sig-vectors	All four findings are P-521 and cross-key-type vector gaps in the same asset file, so they form one theme-based PR.
+FND-288379	low	impl-bug	draft_pr	move-items-in-script-interpreter	Both findings are the same kind of change in one file: no-behavior-change move semantics.
+FND-289181	low	impl-bug	draft_pr	atomic-script-asset-dump-write	One clear implementation bug in a single helper file with a specific, unambiguous fix.
+FND-290119	informational	vector-gap	draft_pr	c2-script-asset-budget-edge-vectors	Both findings are about script-level validation-budget vectors in the same asset file and generator.
+FND-291087	informational	docs	draft_pr	pq-script-assets-row-context	A small, unambiguous test-diagnostics fix in one file.
+FND-291795	low	impl-bug	draft_pr	bumpfee-sigop-adjusted-incremental-fee	This is a concrete low-severity bug with a specific fix and test, confined to the wallet fee bumper.
+FND-291798	informational	vector-gap	draft_pr	pq-assets-stack-p2sh-cleanstack-vectors	These four findings extend the same shared asset file with structural, non-P-521-specific vectors, so they fit one reviewable change.
+FND-291900	informational	vector-gap	draft_pr	pq-assets-p521-key-sig-vectors	All four findings are P-521 and cross-key-type vector gaps in the same asset file, so they form one theme-based PR.
+FND-294009	informational	impl-bug	draft_pr	script-flags-fuzz-per-input-flags	A specific fuzzer logic fix with a given patch.
+FND-296394	informational	docs	decision_issue	min-bucket-feerate-relay-fee-coupling	There are several valid fixes with different coupling policies. The fix_hint itself offers alternatives, so a maintainer must pick one before code is written.
+FND-296585	informational	docs	draft_pr	fix-blockmaxweight-comment	This is a one-line, unambiguous comment correction.
+FND-296660	informational	impl-bug	draft_pr	hashstone-vectors-tooling-hardening	Both findings are small fixes in the same tooling directory.
+FND-296694	low	impl-bug	dossier_only		Low-value hardening with no reachable failure, not worth a standalone PR or issue.
+FND-296736	informational	vector-gap	draft_pr	c2-unit-test-run-helper-and-discourage	All three concern the C++ and functional test harness for the same interpreter paths, and each fix is concrete.
+FND-297885	low	impl-bug	draft_pr	move-items-in-script-interpreter	Both findings are the same kind of change in one file: no-behavior-change move semantics.
+FND-299528	informational	vector-gap	draft_pr	hashstone-activation-test-assertions	All three are functional-test coverage gaps around activation behavior in the same area.
+FND-299767	low	impl-bug	draft_pr	p521-reference-memoryview-validation	The fix is clear and independently testable, and the same change applies to the two mirrored files.
+FND-300085	informational	vector-gap	draft_pr	p521-schnorr-vector-hardening	Both findings are gaps in the same vector generator and output files, and each has a concrete fix. They fit one reviewable PR.
+FND-300114	low	impl-bug	draft_pr	shrincs-ref-validate-byte-buffers	The fix is specific and testable, and the change is limited to one reference implementation.
+FND-300297	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-302374	informational	vector-gap	decision_issue	shrincs-verify-fuzz-strategy	The choice is about the project's fuzzing conventions, including whether corpora live in-tree and whether signing in a fuzz target is acceptable. That choice should precede any code.
+FND-302424	informational	vector-gap	draft_pr	tapscript-c2-fuzz-coverage	All changes are in the same fuzz file and only add test coverage. Keeping them separate from the vector PR keeps each review small.
+FND-302462	informational	vector-gap	draft_pr	tapscript-c2-fuzz-coverage	All changes are in the same fuzz file and only add test coverage. Keeping them separate from the vector PR keeps each review small.
+FND-302464	informational	vector-gap	draft_pr	shrincs-vector-depth-coverage	All three are test-data additions in the same two files for the SHRINCS verifier.
+FND-302602	informational	vector-gap	draft_pr	c2-unit-test-run-helper-and-discourage	All three concern the C++ and functional test harness for the same interpreter paths, and each fix is concrete.
+FND-302699	informational	vector-gap	draft_pr	tapscript-c2-vector-gaps	The findings are all test/vector/doc additions for 0xc2 weight accounting and share the same two test files and the spec file. The behavior already exists in the interpreter, so there is no design question.
+FND-302702	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-302747	informational	vector-gap	draft_pr	tapscript-c2-fuzz-coverage	All changes are in the same fuzz file and only add test coverage. Keeping them separate from the vector PR keeps each review small.
+FND-304908	informational	impl-bug	draft_pr	reject-oversized-script-data-psbt-decodescript	Both findings are validation gaps that reject inputs consensus would already refuse, and each fix is specific and testable.
+FND-305163	low	impl-bug	draft_pr	hashstone-vectors-tooling-hardening	Both findings are small fixes in the same tooling directory.
+FND-305785	low	impl-bug	draft_pr	secp521r1-verify-and-tweak-mul-fixes	Both are defensive fixes in the same vendored library and review together.
+FND-306087	informational	vector-gap	draft_pr	hashstone-activation-test-assertions	All three are functional-test coverage gaps around activation behavior in the same area.
+FND-307311	low	impl-bug	draft_pr	functional-test-runner-and-mempool-activation	Both are small functional-test changes with deterministic expectations.
+FND-307677	low	impl-bug	draft_pr	secp521r1-verify-and-tweak-mul-fixes	Both are defensive fixes in the same vendored library and review together.
+FND-307678	low	impl-bug	draft_pr	reject-oversized-script-data-psbt-decodescript	Both findings are validation gaps that reject inputs consensus would already refuse, and each fix is specific and testable.
+FND-307735	low	impl-bug	draft_pr	doc-linters-report-read-errors	This is a single-file fix with a clear approach and unit-testable behavior, and it does not belong with the Python test runner changes.
+FND-307963	informational	vector-gap	draft_pr	shrincs-vector-depth-coverage	All three are test-data additions in the same two files for the SHRINCS verifier.
+FND-308183	low	impl-bug	decision_issue	secp521r1-randomize-and-alias-contract	Both change documented crypto API behavior (entropy chaining versus reset, and aliasing guarantees) and touch security-relevant semantics. They need an upstream decision before code is written.
+FND-308255	low	impl-bug	draft_pr	harden-functional-test-runner	All three findings are low-severity, unambiguous fixes confined to test_runner.py, so they fit one reviewable PR rather than three.
+FND-308286	low	impl-bug	draft_pr	harden-functional-test-runner	All three findings are low-severity, unambiguous fixes confined to test_runner.py, so they fit one reviewable PR rather than three.
+FND-308297	informational	docs	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-308666	informational	vector-gap	draft_pr	c2-bip-vectors-key-sig-p2mr	All seven findings are gaps or comment fixes in the same 0xc2 vector file and its generators. Merging them avoids seven overlapping PRs.
+FND-308782	low	impl-bug	draft_pr	secp521r1-build-and-test-hygiene	Three low-severity, mechanical fixes in the same vendored library, each with a clear expected result.
+FND-308784	low	impl-bug	draft_pr	harden-functional-test-runner	All three findings are low-severity, unambiguous fixes confined to test_runner.py, so they fit one reviewable PR rather than three.
+FND-308806	low	impl-bug	draft_pr	secp521r1-build-and-test-hygiene	Three low-severity, mechanical fixes in the same vendored library, each with a clear expected result.
+FND-308915	informational	docs	draft_pr	tapscript-c2-spec-clarifications	Both findings are text-only fixes in the same document and can be reviewed together.
+FND-309230	medium	discrepancy	draft_pr	fix-p2mr-pqc-vector-op-success	The fix is a concrete vector edit that a unit test can verify, so it is a draft PR.
+FND-309304	informational	vector-gap	draft_pr	c2-unit-test-run-helper-and-discourage	All three concern the C++ and functional test harness for the same interpreter paths, and each fix is concrete.
+FND-311013	medium	sec	draft_pr	tapscript-c2-spec-clarifications	Both findings are text-only fixes in the same document and can be reviewed together.
+FND-311339	informational	docs	decision_issue	c2-cross-fork-compatibility	These are policy and architecture choices (leaf version allocation, signing context, key-type placement) that need an upstream decision before any code or spec text is written.
+FND-311701	informational	docs	draft_pr	bip360-privacy-wording	This is a single-file wording change with a clear fix. Wording is the only discretion needed.
+FND-314770	low	impl-bug	draft_pr	secp521r1-build-and-test-hygiene	Three low-severity, mechanical fixes in the same vendored library, each with a clear expected result.
+FND-315396	informational	vector-gap	draft_pr	p2mr-annex-control-block-vectors	A specific, self-contained vector addition in one data file.
+FND-317057	informational	vector-gap	draft_pr	harden-c2-vector-coverage	All three are edits to the same vector files and are independently verifiable; they only add or relabel test data.
+FND-317570	informational	vector-gap	draft_pr	tapscript-c2-vector-gaps	The findings are all test/vector/doc additions for 0xc2 weight accounting and share the same two test files and the spec file. The behavior already exists in the interpreter, so there is no design question.
+FND-318587	informational	vector-gap	draft_pr	p521-schnorr-vector-hardening	Both findings are gaps in the same vector generator and output files, and each has a concrete fix. They fit one reviewable PR.
+FND-318661	low	impl-bug	decision_issue	secp521r1-randomize-and-alias-contract	Both change documented crypto API behavior (entropy chaining versus reset, and aliasing guarantees) and touch security-relevant semantics. They need an upstream decision before code is written.
+FND-319083	informational	vector-gap	draft_pr	p521-schnorr-vector-gaps	Both findings are vector or harness gaps in the same BIP directory. Each is a specific, test-only addition that can be reviewed together.
+FND-319665	informational	vector-gap	draft_pr	p521-schnorr-vector-gaps	Both findings are vector or harness gaps in the same BIP directory. Each is a specific, test-only addition that can be reviewed together.
+FND-319698	informational	vector-gap	draft_pr	functional-test-runner-and-mempool-activation	Both are small functional-test changes with deterministic expectations.
+FND-319861	informational	docs	draft_pr	tapscript-c2-vector-gaps	The findings are all test/vector/doc additions for 0xc2 weight accounting and share the same two test files and the spec file. The behavior already exists in the interpreter, so there is no design question.
+FND-323199	low	impl-bug	draft_pr	wallet-descriptor-write-error-handling	Both findings are persistence-error handling bugs in the same class with concrete fixes.
+FND-323244	low	discrepancy	decision_issue	decide-fxmss-index-width	Needs a spec-level choice affecting several repositories, including R4 compatibility for yuvadm/shrincs, before any code change.
+FND-323294	low	impl-bug	draft_pr	psbt-rpc-quadratic-scans	Both are local CPU-cost problems in PSBT/RPC code with concrete fixes and unit-testable behavior.
+FND-323370	low	impl-bug	draft_pr	psbt-signing-flags-and-sighash-state	Both are specific psbt.cpp fixes with clear tests.
+FND-323439	medium	discrepancy	decision_issue	decide-fxmss-index-width	Needs a spec-level choice affecting several repositories, including R4 compatibility for yuvadm/shrincs, before any code change.
+FND-323440	low	impl-bug	draft_pr	persist-descriptor-cache-before-merge	Single-function fix with a well-defined correct ordering.
+FND-323479	low	impl-bug	draft_pr	wallet-descriptor-write-error-handling	Both findings are persistence-error handling bugs in the same class with concrete fixes.
+FND-323480	medium	discrepancy	decision_issue	decide-fxmss-index-width	Needs a spec-level choice affecting several repositories, including R4 compatibility for yuvadm/shrincs, before any code change.
+FND-323762	low	impl-bug	draft_pr	psbt-signing-flags-and-sighash-state	Both are specific psbt.cpp fixes with clear tests.
+FND-324169	low	impl-bug	draft_pr	reject-uninitialized-tapscript-evalscript	This is a small, unambiguous API-hardening change with a direct unit test.
+FND-324189	low	impl-bug	draft_pr	psbt-rpc-quadratic-scans	Both are local CPU-cost problems in PSBT/RPC code with concrete fixes and unit-testable behavior.
+FND-324255	low	impl-bug	decision_issue	psbt-signer-sighash-field-policy	There are several viable fixes with different trust and compatibility implications for external signers, so maintainers should choose before code is written.
+FND-324420	low	impl-bug	decision_issue	snapshot-background-validation-failure-policy	The fix hint copies the hash-failure behavior, but it changes chainstate lifecycle and shutdown policy. That is a node-behavior decision, not a mechanical fix.
+FND-324421	medium	impl-bug	decision_issue	decide-miniscript-multia-dos-limits	The fix involves trade-offs in tie-breaking, stack order, validation policy and resource limits, so it needs upstream agreement first.
+FND-324685	low	impl-bug	draft_pr	psbt-getunsignedtx-hoist	A mechanical refactor with unambiguous behaviour preservation, verifiable by existing tests.
+FND-325051	informational	vector-gap	draft_pr	tapscript-c2-vector-gaps	The findings are all test/vector/doc additions for 0xc2 weight accounting and share the same two test files and the spec file. The behavior already exists in the interpreter, so there is no design question.
+FND-325056	low	impl-bug	decision_issue	decide-miniscript-multia-dos-limits	The fix involves trade-offs in tie-breaking, stack order, validation policy and resource limits, so it needs upstream agreement first.
+FND-326324	informational	docs	draft_pr	harden-c2-vector-coverage	All three are edits to the same vector files and are independently verifiable; they only add or relabel test data.
+FND-327630	low	impl-bug	draft_pr	guard-p521-ecmult-window-size	Mechanical fix to a generator and its output.
+FND-327632	low	impl-bug	draft_pr	fix-hashstone-vectors-tooling	Both findings are small tooling fixes in the same contrib directory and can be reviewed with unit tests.
+FND-327634	low	impl-bug	draft_pr	fix-hashstone-vectors-tooling	Both findings are small tooling fixes in the same contrib directory and can be reviewed with unit tests.
+FND-327766	informational	docs	draft_pr	bip360-merkle-sort-note	A single, unambiguous documentation edit in one file.
+FND-328314	informational	vector-gap	draft_pr	harden-c2-vector-coverage	All three are edits to the same vector files and are independently verifiable; they only add or relabel test data.
+FND-328675	informational	vector-gap	draft_pr	add-timelock-script-vectors	Concrete test-only addition, kept separate from the other vector PR because it touches the harness.
+FND-329757	low	discrepancy	decision_issue	decide-p2mr-key-encoding-and-leaf-versions	This is a consensus and spec-level choice between two incompatible encodings, not a mechanical fix.
+FND-330130	low	impl-bug	draft_pr	miniscript-clone-keep-dup-keys	Small, unambiguous bug fix.
+FND-330327	low	impl-bug	draft_pr	assert-even-tapleaf-version	Low-risk defensive hardening with a specific edit.
+FND-330643	informational	vector-gap	draft_pr	script-asset-opcode-and-program-vectors	Independent small vector additions to the same file; grouped to avoid separate PRs.
+FND-330651	informational	vector-gap	draft_pr	add-p521-schnorr-bit520-vector	Pure vector addition with a precise acceptance condition.
+FND-330654	informational	vector-gap	draft_pr	shrincs-vector-test-bit-coverage	Small, self-contained test change in one file.
+FND-330658	informational	vector-gap	draft_pr	p2mr-and-p521-test-vector-gaps	All three findings are informational vector-gap items that add tests or vectors with no production code change, and they share the same test files and the pq_script_assets.json regeneration. Consolidating them into one PR avoids spam and the repeated regeneration of the shared vector file.
+FND-331652	informational	vector-gap	draft_pr	script-asset-opcode-and-program-vectors	Independent small vector additions to the same file; grouped to avoid separate PRs.
+FND-331655	informational	vector-gap	draft_pr	c2-mixed-hashtype-vectors	Both findings are gaps of the same kind in the same vector file about hash-type handling in 0xc2 checks.
+FND-331659	informational	vector-gap	draft_pr	c2-budget-and-size-limit-vectors	These are all resource-limit and boundary vector additions to the same vector file and test harness.
+FND-331670	informational	vector-gap	draft_pr	c2-mixed-hashtype-vectors	Both findings are gaps of the same kind in the same vector file about hash-type handling in 0xc2 checks.
+FND-331693	informational	vector-gap	draft_pr	c2-budget-and-size-limit-vectors	These are all resource-limit and boundary vector additions to the same vector file and test harness.
+FND-333773	low	impl-bug	decision_issue	secp521r1-output-overlap-policy	Whether aliasing is a supported contract is an API-policy choice. If supported, the fix is a reorder or local copy; if not, documentation and ARG_CHECKs suffice.
+FND-333995	low	impl-bug	draft_pr	secp521r1-failure-output-not-parseable	A concrete, testable fix to match an existing convention.
+FND-334766	informational	vector-gap	draft_pr	script-asset-opcode-and-program-vectors	Independent small vector additions to the same file; grouped to avoid separate PRs.
+FND-335090	low	impl-bug	decision_issue	secp521r1-output-overlap-policy	Whether aliasing is a supported contract is an API-policy choice. If supported, the fix is a reorder or local copy; if not, documentation and ARG_CHECKs suffice.
+FND-335140	low	impl-bug	draft_pr	sighash-schnorr-explicit-key-version	No current caller is affected, so the change is a small interface hardening with an obvious fix.
+FND-335528	informational	vector-gap	draft_pr	c2-budget-and-size-limit-vectors	These are all resource-limit and boundary vector additions to the same vector file and test harness.
+FND-335808	informational	vector-gap	draft_pr	c2-budget-and-size-limit-vectors	These are all resource-limit and boundary vector additions to the same vector file and test harness.
+FND-336873	informational	vector-gap	draft_pr	add-consensus-test-vector-gaps	Both findings are vector gaps in consensus script tests, verified to pass on the pinned code. They are purely test and vector additions with no design choice involved, so they fit in one reviewable PR.
+FND-337076	informational	vector-gap	draft_pr	test-missing-data-fail-p521-shrincs	This is a single, well-specified unit test that can be reviewed on its own.
+FND-337086	informational	vector-gap	draft_pr	add-consensus-test-vector-gaps	Both findings are vector gaps in consensus script tests, verified to pass on the pinned code. They are purely test and vector additions with no design choice involved, so they fit in one reviewable PR.
+FND-337679	informational	vector-gap	draft_pr	tighten-hashstone-compare-tests	This is a self-contained test-only change in one subsystem with a clear fix.
+FND-338436	informational	vector-gap	draft_pr	add-ecdsa-sigcache-entry-test	This is a self-contained, unambiguous unit-test addition in a different subsystem (signature cache) than the script vectors, so it gets its own PR.
+FND-338450	informational	vector-gap	draft_pr	add-missing-test-coverage-vectors	All three are independent, test-only, vector-gap additions with unambiguous expected outcomes, so they can be reviewed together in one PR of vector and test additions. They are informational, so one consolidated PR avoids spam.
+FND-338479	informational	impl-bug	draft_pr	fix-random-flags-failure-message	This is a one-line diagnostic fix with a clear, unambiguous change that needs no design decision.
+FND-340943	informational	vector-gap	draft_pr	p521-pubkey-parse-vector-gaps	Both findings target the same P-521 key-parsing code path and the same vector files.
+FND-341490	informational	vector-gap	draft_pr	p521-pubkey-parse-vector-gaps	Both findings target the same P-521 key-parsing code path and the same vector files.
+FND-342149	informational	vector-gap	draft_pr	codeseparator-sighash-c2-vectors	Both findings are vector gaps in the same 0xc2 OP_CODESEPARATOR sighash binding and touch the same files.
+FND-342214	informational	vector-gap	draft_pr	p2mr-c2-two-key-failure-vectors	This is a focused vector addition in two files.
+FND-342572	informational	vector-gap	draft_pr	opsize-and-empty-sig-vectors	Both are small additions to the same vector asset file and its unit test.
+FND-342937	informational	vector-gap	draft_pr	opsize-and-empty-sig-vectors	Both are small additions to the same vector asset file and its unit test.
+FND-343047	informational	vector-gap	draft_pr	codeseparator-sighash-c2-vectors	Both findings are vector gaps in the same 0xc2 OP_CODESEPARATOR sighash binding and touch the same files.
+FND-343167	informational	impl-bug	draft_pr	assetdump-add-index-bounds-check	This is a specific, small, unambiguous fix in one file that can be reviewed on its own. It is separate from the vector additions because it changes test framework code rather than adding vectors.
+FND-343274	informational	vector-gap	draft_pr	add-missing-test-coverage-vectors	All three are independent, test-only, vector-gap additions with unambiguous expected outcomes, so they can be reviewed together in one PR of vector and test additions. They are informational, so one consolidated PR avoids spam.
+FND-352117	informational	vector-gap	draft_pr	add-missing-test-coverage-vectors	All three are independent, test-only, vector-gap additions with unambiguous expected outcomes, so they can be reviewed together in one PR of vector and test additions. They are informational, so one consolidated PR avoids spam.
+FND-355246	informational	vector-gap	draft_pr	document-vector-crosscheck-coverage	This is a specific, low-risk documentation and vector-coverage edit confined to the contrib/hashstone-vectors tooling and results. It is informational and does not need a maintainer design decision, and there is only one finding, so a single PR is enough.
+FND-356186	informational	vector-gap	draft_pr	p2mr-and-p521-test-vector-gaps	All three findings are informational vector-gap items that add tests or vectors with no production code change, and they share the same test files and the pq_script_assets.json regeneration. Consolidating them into one PR avoids spam and the repeated regeneration of the shared vector file.
+FND-356372	informational	vector-gap	draft_pr	p2mr-and-p521-test-vector-gaps	All three findings are informational vector-gap items that add tests or vectors with no production code change, and they share the same test files and the pq_script_assets.json regeneration. Consolidating them into one PR avoids spam and the repeated regeneration of the shared vector file.
+FND-357192	informational	vector-gap	draft_pr	add-0xc2-control-block-and-p2mr-activation-vecto	These findings all concern control-block, witness-version and activation gating coverage, and share the same files and generator.
+FND-357680	low	discrepancy	draft_pr	raise-c2-initial-item-relay-cap	The fix is a single-constant change that a unit test can verify. The finding's fix hint names the exact edit, so it goes in a focused PR. The PR description should note that the cap may have been chosen deliberately, so the maintainers can confirm it.
+FND-359080	informational	vector-gap	draft_pr	extend-pq-script-asset-vectors	All four findings add rows to the same fixture files, so they form one reviewable vectors PR instead of four.
+FND-362199	low	impl-bug	draft_pr	fix-p521-field-and-pubkey-combine-aliasing	Both are small, concrete, testable memory-aliasing fixes in the same vendored secp521r1 subtree.
+FND-362746	medium	discrepancy	decision_issue	align-0xc2-validation-weight-budget	This is a consensus-level policy choice: change the code, change the spec, or split the leaf version. It cannot be resolved by a mechanical edit.
+FND-363020	low	impl-bug	draft_pr	fix-p521-field-and-pubkey-combine-aliasing	Both are small, concrete, testable memory-aliasing fixes in the same vendored secp521r1 subtree.
+FND-366614	informational	vector-gap	draft_pr	extend-pq-script-asset-vectors	All four findings add rows to the same fixture files, so they form one reviewable vectors PR instead of four.
+FND-366617	informational	vector-gap	draft_pr	add-shrincs-counter-zero-vectors	This is a specific vector addition, separate from the script-level coverage gaps.
+FND-366618	informational	vector-gap	draft_pr	add-0xc2-control-block-and-p2mr-activation-vecto	These findings all concern control-block, witness-version and activation gating coverage, and share the same files and generator.
+FND-366621	informational	vector-gap	draft_pr	add-0xc2-control-block-and-p2mr-activation-vecto	These findings all concern control-block, witness-version and activation gating coverage, and share the same files and generator.
+FND-366625	informational	vector-gap	draft_pr	add-0xc2-script-semantics-vectors	These are independent but closely related additions to the same generator and vector files. Consolidating them avoids one PR per vector.
+FND-368688	low	impl-bug	draft_pr	validate-sighash-type-in-schnorr-signing	This is a specific, independently testable fix in one subsystem.
+FND-369184	informational	vector-gap	draft_pr	add-0xc2-script-semantics-vectors	These are independent but closely related additions to the same generator and vector files. Consolidating them avoids one PR per vector.
+FND-369673	informational	vector-gap	draft_pr	add-0xc2-script-semantics-vectors	These are independent but closely related additions to the same generator and vector files. Consolidating them avoids one PR per vector.
+FND-369686	informational	vector-gap	draft_pr	add-0xc2-script-semantics-vectors	These are independent but closely related additions to the same generator and vector files. Consolidating them avoids one PR per vector.
+FND-369834	informational	vector-gap	draft_pr	extend-pq-script-asset-vectors	All four findings add rows to the same fixture files, so they form one reviewable vectors PR instead of four.
+FND-371160	informational	vector-gap	draft_pr	add-0xc2-script-semantics-vectors	These are independent but closely related additions to the same generator and vector files. Consolidating them avoids one PR per vector.
+FND-371435	informational	vector-gap	draft_pr	add-0xc2-control-block-and-p2mr-activation-vecto	These findings all concern control-block, witness-version and activation gating coverage, and share the same files and generator.
+FND-375243	informational	impl-bug	draft_pr	strict-pq-script-assets-loader	The change is a small, self-contained edit to one test file and is verified by running the existing tests. It is kept separate from the vector additions so the loader hardening can be reviewed and merged first.
+FND-375244	informational	vector-gap	draft_pr	extend-pq-script-asset-vectors	All four findings add rows to the same fixture files, so they form one reviewable vectors PR instead of four.
+FND-378984	informational	vector-gap	draft_pr	wayscript-unknown-keytype-vectors	A single, specific, unambiguous documentation and vector edit in one file. The fix_hint is concrete and the expected behavior is already defined by the spec text, so no design decision is needed.
+FND-390416	informational	vector-gap	draft_pr	pin-keypair-output-aliasing-tests	This is a self-contained test-only addition with an unambiguous expected result.
+FND-391603	low	impl-bug	draft_pr	unparseable-output-on-secp521r1-failure	This is a specific, low-risk code fix in one file with a clear test, and an existing in-tree convention to follow.
+FND-392462	low	discrepancy	decision_issue	p2mr-leaf-version-convention	The fix depends on which specification is authoritative, which is a consensus-level design choice. Code or spec edits should not start until maintainers decide, so this is a decision issue rather than a PR.
+FND-393577	medium	discrepancy	decision_issue	hashstone-witness-memory-bounds	The fix touches consensus-critical interpreter architecture and the spec's stated limits, so upstream must choose between the refactor and revising the bounds before any code is written.
+FND-394580	low	impl-bug	draft_pr	harden-hashstone-vector-compare	Both findings affect the same small interop tooling path in contrib/hashstone-vectors and are simple, testable fixes, so they are consolidated into one PR.
+FND-397300	low	impl-bug	draft_pr	waystone-helper-bytes-check	This is a small, unambiguous documentation and code-snippet edit with a clear fix.
+FND-400398	informational	impl-bug	draft_pr	harden-hashstone-vector-compare	Both findings affect the same small interop tooling path in contrib/hashstone-vectors and are simple, testable fixes, so they are consolidated into one PR.
