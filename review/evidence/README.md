@@ -1,7 +1,7 @@
 # Review evidence bundle
 
-Source: `bitcoin-hashstone/bitcoin` · Pinned commit: `50004e9dcfe7` · Generated: `2027-01-02T00:40:41.957Z`
+Source: `bitcoin-hashstone/bitcoin` · Pinned commit: `50004e9dcfe7` · Generated: `2027-01-02T06:54:07.347Z`
 
 | Proposal | Changes | Evidence | Reproduction | Validation |
 | --- | --- | --- | --- | --- |
-| Add test vectors for all undefined key type bits in Wayscript | [changes](<./wayscript-unknown-keytype-vectors/changes.md>) | [evidence](<./wayscript-unknown-keytype-vectors/evidence.md>) | [reproduction](<./wayscript-unknown-keytype-vectors/reproduction.md>) | [validation](<./wayscript-unknown-keytype-vectors/validation.md>) |
+| Write unparseable bytes to secp521r1 outputs on failure | [changes](<./unparseable-output-on-secp521r1-failure/changes.md>) | [evidence](<./unparseable-output-on-secp521r1-failure/evidence.md>) | [reproduction](<./unparseable-output-on-secp521r1-failure/reproduction.md>) | [validation](<./unparseable-output-on-secp521r1-failure/validation.md>) |
